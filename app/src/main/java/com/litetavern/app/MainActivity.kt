@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
     private val currentScreen = mutableStateOf(AppScreen.CHAT)
 
     /** 导入状态由 CardsViewModel 持有；这里只负责文件选择与桥接 */
-    private val filePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) cardsViewModel.importFrom(uri) { path ->
             coreBridge?.importCard(path) ?: "core 进程未连接"
         }
