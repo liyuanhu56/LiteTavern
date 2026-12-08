@@ -16,11 +16,17 @@ interface ChatDao {
     @Insert
     fun insertChat(chat: ChatEntity): Long
 
+    @Query("SELECT * FROM chats ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun latestChat(): ChatEntity?
+
     @Insert
     fun insertMessage(message: MessageEntity): Long
 
     @Query("SELECT * FROM messages WHERE chatId = :chatId ORDER BY createdAt")
     fun observeMessages(chatId: Long): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId ORDER BY createdAt")
+    suspend fun messagesOnce(chatId: Long): List<MessageEntity>
 }
 
 /** 会话级 MVU 变量读写。 */

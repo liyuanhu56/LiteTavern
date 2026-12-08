@@ -1,0 +1,35 @@
+package com.litetavern.app.data.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/**
+ * 提供方配置（M1 最简形态）：SharedPreferences 持久化，M5 升级为多供应商管理。
+ */
+class ProviderSettings(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("provider", Context.MODE_PRIVATE)
+
+    /** API 根地址，不带尾斜杠 */
+    var baseUrl: String
+        get() = prefs.getString(KEY_BASE_URL, "https://api.deepseek.com") ?: ""
+        set(value) = prefs.edit().putString(KEY_BASE_URL, value.trim().trimEnd('/')).apply()
+
+    var apiKey: String
+        get() = prefs.getString(KEY_API_KEY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_API_KEY, value.trim()).apply()
+
+    var model: String
+        get() = prefs.getString(KEY_MODEL, "deepseek-chat") ?: ""
+        set(value) = prefs.edit().putString(KEY_MODEL, value.trim()).apply()
+
+    /** 三项齐备才允许发起聊天 */
+    fun isConfigured(): Boolean = baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()
+
+    private companion object {
+        const val KEY_BASE_URL = "base_url"
+        const val KEY_API_KEY = "api_key"
+        const val KEY_MODEL = "model"
+    }
+}
