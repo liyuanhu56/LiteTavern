@@ -93,9 +93,9 @@ object CardImporter {
                 secondaryKeys = (o["secondary_keys"] as? JsonArray)?.primitiveContents()?.joinToString("\n") ?: "",
                 constant = o.bool("constant", default = false),
                 enabled = o.bool("enabled", default = true),
-                position = ext.intOf("position") ?: 0,
-                depth = ext.intOf("depth") ?: 4,
-                sortKey = ext.intOf("order") ?: o.intOf("insertion_order") ?: 0,
+                position = ext?.intOf("position") ?: 0,
+                depth = ext?.intOf("depth") ?: 4,
+                sortKey = ext?.intOf("order") ?: o.intOf("insertion_order") ?: 0,
             )
         }
     }
@@ -167,7 +167,7 @@ object CardImporter {
         file.parentFile?.mkdirs()
         file.outputStream().use { out -> bitmap.compress(fmt, 80, out) }
         bitmap.recycle()
-        db.cardDao().updateCardAssets(cardId, file.relativeTo(context.filesDir).path, now)
+        AppDatabase.get(context).cardDao().updateCardAssets(cardId, file.relativeTo(context.filesDir).path, now)
         return (file.length() / 1024).toInt()
     }
 

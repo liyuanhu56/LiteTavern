@@ -89,9 +89,10 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         file.absolutePath
     }.getOrNull()
 
-    /** Compose 工厂 */
-    class Factory(private val app: Application) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = CardsViewModel(app) as T
-    }
+})
+
+/** Compose 工厂 */
+class CardsViewModelFactory(private val app: Application) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = CardsViewModel(app) as T
 }

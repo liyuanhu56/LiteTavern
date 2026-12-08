@@ -87,7 +87,8 @@ class ChatViewModel(
     /** 「用这张卡聊天」：定位或创建该卡的会话并切换 */
     fun startChatWithCard(cardId: Long, onReady: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
-            val chat = db.chatDao().chatByCard(cardId) ?: db.chatDao().insertChat(
+            val existing = db.chatDao().chatByCard(cardId)
+            val target = existing?.id ?: db.chatDao().insertChat(
                 ChatEntity(
                     cardId = cardId,
                     title = "会话",
@@ -95,7 +96,7 @@ class ChatViewModel(
                     updatedAt = System.currentTimeMillis(),
                 )
             )
-            switchChat(chat.id)
+            switchChat(target)
         }
         onReady()
     }
