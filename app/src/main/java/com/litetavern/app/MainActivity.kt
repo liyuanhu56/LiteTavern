@@ -152,8 +152,8 @@ class MainActivity : ComponentActivity() {
 
     /** 底部导航目标 */
     private enum class AppScreen(val icon: String, val label: String) {
-        HOME("\uSHA", "架构"),
-        CHAT("\u0001F4AC", "聊天"),
-        SETTINGS("\u2699\uFE0F", "设置"),
+        HOME("🏗", "架构"),
+        CHAT("💬", "聊天"),
+        SETTINGS("⚙️", "设置"),
     }
 }
