@@ -15,6 +15,7 @@ import com.litetavern.app.data.llm.MessageWire
 import com.litetavern.app.data.llm.SseChatClient
 import com.litetavern.app.data.settings.ProviderSettings
 import android.app.Application
+import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,12 +23,13 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 一条气泡的 UI 形态：思考与正文分列 */
+/** 一条气泡的 UI 形态：思考与正文分列，附缓存命中摘要 */
 data class ChatBubble(
     val id: Long,
     val isUser: Boolean,
     val body: String,
     val reasoning: String,
+    val usageLine: String = "",
 )
 
 /** 聊天页整体状态：流式气泡不入库，落库后由消息流接管 */
@@ -76,7 +78,13 @@ class ChatViewModel(
             db.chatDao().observeMessages(chatId).collect { rows ->
                 uiState = uiState.copy(
                     messages = rows.map { row ->
-                        ChatBubble(id = row.id, isUser = row.role == "user", body = row.content, reasoning = row.reasoning)
+                        ChatBubble(
+                            id = row.id,
+                            isUser = row.role == "user",
+                            body = row.content,
+                            reasoning = row.reasoning,
+                            usageLine = usageLineOf(row.usageJson),
+                        )
                     }
                 )
             }
@@ -106,6 +114,11 @@ class ChatViewModel(
             val history = withContext(Dispatchers.IO) {
                 db.chatDao().messagesOnce(chatId).map { row -> MessageWire(row.role, row.content) }
             }
+            // 固定 system 前缀 + append-only 历史：前缀字节稳定才能吃满供应商前缀缓存
+            val wire = buildList {
+                if (settings.systemPrompt.isNotBlank()) add(MessageWire("system", settings.systemPrompt))
+                addAll(history)
+            }
             uiState = uiState.copy(streaming = true, streamingBody = "", streamingReasoning = "", error = null)
             var bodyBuf = ""
             var reasonBuf = ""
@@ -116,7 +129,7 @@ class ChatViewModel(
                     baseUrl = settings.baseUrl,
                     apiKey = settings.apiKey,
                     model = settings.model,
-                    messages = history,
+                    messages = wire,
                 )
                 client.stream(request).collect { event ->
                     when (event) {
@@ -179,6 +192,21 @@ class ChatViewModel(
         val close = buffer.indexOf(THINK_CLOSE)
         if (close < 0) return buffer.removePrefix(THINK_OPEN) to ""
         return buffer.substring(THINK_OPEN.length, close) to buffer.substring(close + THINK_CLOSE.length)
+    }
+
+    /** 把 usage JSON 摘成一行缓存命中说明：输入 / 命中 / 输出 */
+    private fun usageLineOf(json: String): String {
+        if (json.isBlank()) return ""
+        val obj = runCatching { JSONObject(json) }.getOrNull() ?: return ""
+        val prompt = obj.optInt("prompt_tokens", -1)
+        val completion = obj.optInt("completion_tokens", -1)
+        if (prompt < 0 && completion < 0) return ""
+        val cached = obj.optJSONObject("prompt_tokens_details")?.optInt("cached_tokens", 0) ?: 0
+        val sb = StringBuilder("token 输入 ")
+        if (prompt >= 0) sb.append(prompt)
+        if (cached > 0) sb.append(" · 缓存命中 ").append(cached)
+        if (completion >= 0) sb.append(" · 输出 ").append(completion)
+        return sb.toString()
     }
 
     private companion object {

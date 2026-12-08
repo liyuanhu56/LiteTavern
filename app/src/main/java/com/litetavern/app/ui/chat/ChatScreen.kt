@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -28,13 +27,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 
 /**
- * 聊天界面（M1）：消息流 + 流式气泡 + 思考折叠卡 + 输入行。
+ * 聊天界面：消息流 + 流式气泡 + 思考折叠卡 + 缓存命中行 + 输入行。
+ *
+ * [fontSp] 为正文字号（sp），思考与辅助文字按 0.85 倍跟随，由设置页实时驱动。
  */
 @Composable
-fun ChatScreen(viewModel: ChatViewModel) {
+fun ChatScreen(viewModel: ChatViewModel, fontSp: Float) {
     val state = viewModel.uiState
     val listState = rememberLazyListState()
     val input = remember { mutableStateOf("") }
@@ -60,11 +62,15 @@ fun ChatScreen(viewModel: ChatViewModel) {
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(state.messages, key = { it.id }) { bubble -> MessageRow(bubble) }
+            items(state.messages, key = { it.id }) { bubble -> MessageRow(bubble, fontSp) }
             // 流式气泡独立渲染，不进消息流，落库后由 items 接管
             if (state.streaming) {
                 item(key = "streaming") {
-                    AssistantBubble(body = state.streamingBody, reasoning = state.streamingReasoning)
+                    AssistantBubble(
+                        body = state.streamingBody,
+                        reasoning = state.streamingReasoning,
+                        fontSp = fontSp,
+                    )
                 }
             }
             state.error?.let { err ->
@@ -96,9 +102,9 @@ fun ChatScreen(viewModel: ChatViewModel) {
     }
 }
 
-/** 单条消息：用户右对齐主色气泡，助手走左侧思考+正文结构 */
+/** 单条消息：用户右对齐主色气泡，助手走左侧思考+正文+用量结构 */
 @Composable
-private fun MessageRow(bubble: ChatBubble) {
+private fun MessageRow(bubble: ChatBubble, fontSp: Float) {
     if (bubble.isUser) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -112,24 +118,24 @@ private fun MessageRow(bubble: ChatBubble) {
                 Text(
                     text = bubble.body,
                     modifier = Modifier.padding(10.dp),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = fontSp.sp),
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
             }
         }
     } else {
-        AssistantBubble(body = bubble.body, reasoning = bubble.reasoning)
+        AssistantBubble(body = bubble.body, reasoning = bubble.reasoning, fontSp = fontSp, usageLine = bubble.usageLine)
     }
 }
 
-/** 助手气泡：思考可折叠（默认收起），正文整宽展示 */
+/** 助手气泡：思考可折叠（默认收起），正文整宽展示，底部一行缓存命中摘要 */
 @Composable
-private fun AssistantBubble(body: String, reasoning: String) {
+private fun AssistantBubble(body: String, reasoning: String, fontSp: Float, usageLine: String = "") {
     Column(
         modifier = Modifier.fillMaxWidth(0.94f),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // 思考卡：流式与落库消息共用一套展示，收起时只留一行开关
+        // 思考卡：收起时只留一行开关，展开后按跟随字号显示
         if (reasoning.isNotBlank()) {
             var expanded by remember { mutableStateOf(false) }
             Text(
@@ -147,7 +153,7 @@ private fun AssistantBubble(body: String, reasoning: String) {
                     Text(
                         text = reasoning,
                         modifier = Modifier.padding(8.dp),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = (fontSp * 0.85f).sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -162,9 +168,17 @@ private fun AssistantBubble(body: String, reasoning: String) {
                 Text(
                     text = body,
                     modifier = Modifier.padding(10.dp),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = fontSp.sp),
                 )
             }
+        }
+        // 缓存命中摘要：来自 usage 的 cached_tokens，观察前缀缓存效果的窗口
+        if (usageLine.isNotBlank()) {
+            Text(
+                text = usageLine,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.outline,
+            )
         }
     }
 }

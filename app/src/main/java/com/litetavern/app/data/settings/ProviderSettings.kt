@@ -2,6 +2,7 @@ package com.litetavern.app.data.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.mutableStateOf
 
 /**
  * 提供方配置（M1 最简形态）：SharedPreferences 持久化，M5 升级为多供应商管理。
@@ -24,6 +25,19 @@ class ProviderSettings(context: Context) {
         get() = prefs.getString(KEY_MODEL, "deepseek-chat") ?: ""
         set(value) = prefs.edit().putString(KEY_MODEL, value.trim()).apply()
 
+    /** 固定系统提示词：整条消息序列的固定前缀，缓存友好设计的锚点 */
+    var systemPrompt: String
+        get() = prefs.getString(KEY_SYSTEM_PROMPT, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_SYSTEM_PROMPT, value.trim()).apply()
+
+    /** 正文字号（sp），思考与辅助文字按 0.85 倍跟随 */
+    val fontSp = mutableStateOf(prefs.getFloat(KEY_FONT_SP, 16f))
+
+    fun setFontSp(value: Float) {
+        fontSp.value = value
+        prefs.edit().putFloat(KEY_FONT_SP, value).apply()
+    }
+
     /** 三项齐备才允许发起聊天 */
     fun isConfigured(): Boolean = baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()
 
@@ -31,5 +45,7 @@ class ProviderSettings(context: Context) {
         const val KEY_BASE_URL = "base_url"
         const val KEY_API_KEY = "api_key"
         const val KEY_MODEL = "model"
+        const val KEY_SYSTEM_PROMPT = "system_prompt"
+        const val KEY_FONT_SP = "font_sp"
     }
 }

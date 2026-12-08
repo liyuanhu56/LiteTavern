@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 when (current) {
                     AppScreen.HOME -> HomeScreen()
-                    AppScreen.CHAT -> ChatScreen(chatViewModel)
+                    AppScreen.CHAT -> ChatScreen(chatViewModel, providerSettings.fontSp.value)
                     AppScreen.SETTINGS -> SettingsScreen(providerSettings)
                 }
             }

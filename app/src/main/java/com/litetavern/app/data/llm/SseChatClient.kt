@@ -88,6 +88,28 @@ class SseChatClient(
         awaitClose { call.cancel() }
     }
 
+    /**
+     * 拉取 /models 模型清单（OpenAI 兼容接口）。
+     *
+     * 同步调用，调用方自行切到 IO 线程；失败抛 [IOException] 由上层提示。
+     */
+    fun listModels(baseUrl: String, apiKey: String): List<String> {
+        val req = Request.Builder()
+            .url("$baseUrl/models")
+            .header("Authorization", "Bearer $apiKey")
+            .get()
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            val body = resp.body?.string() ?: throw IOException("空响应")
+            val arr = JSONObject(body).optJSONArray("data") ?: return emptyList()
+            val ids = (0 until arr.length()).mapNotNull { index ->
+                arr.optJSONObject(index)?.optString("id")?.takeIf { it.isNotEmpty() }
+            }
+            return ids.sorted()
+        }
+    }
+
     /** 组装 POST /chat/completions（stream=true）请求 */
     private fun buildCall(request: ChatRequest): Call {
         val messages = JSONArray()
