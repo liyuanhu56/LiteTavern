@@ -32,6 +32,9 @@ interface CardDao {
     @Query("SELECT * FROM card_entries WHERE cardId = :cardId ORDER BY sortKey")
     fun entriesForCard(cardId: Long): List<CardEntryEntity>
 
+    @Query("UPDATE card_entries SET enabled = :enabled WHERE id = :entryId")
+    fun updateEntryEnabled(entryId: Long, enabled: Boolean)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertRegexes(items: List<CardRegexEntity>)
 

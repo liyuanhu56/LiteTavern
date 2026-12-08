@@ -4,34 +4,36 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Scaffold
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.litetavern.app.core.CoreService
 import com.litetavern.app.core.ICoreBridge
 import com.litetavern.app.data.settings.ProviderSettings
+import com.litetavern.app.ui.cards.CardsScreen
+import com.litetavern.app.ui.cards.CardsViewModel
+import com.litetavern.app.ui.cards.CardsViewModelFactory
 import com.litetavern.app.ui.chat.ChatScreen
 import com.litetavern.app.ui.chat.ChatViewModel
 import com.litetavern.app.ui.chat.ChatViewModelFactory
@@ -39,10 +41,10 @@ import com.litetavern.app.ui.settings.SettingsScreen
 import com.litetavern.app.ui.theme.LiteTavernTheme
 
 /**
- * 根界面：底部三页导航（架构自证 / 聊天 / 设置）。
+ * 根界面：底部四页导航（架构 / 聊天 / 卡片 / 设置）。
  *
- * - :core 进程绑定贯穿整个生命周期，架构页可随时自证双进程连通；
- * - 聊天页由 Activity 级 ViewModel 承载，切页不丢流式状态。
+ * - :core 进程绑定贯穿整个生命周期，导入经 AIDL 落到独立堆进程执行；
+ * - 聊天与卡片页各持 Activity 级 ViewModel，切页不丢状态。
  */
 class MainActivity : ComponentActivity() {
 
@@ -57,6 +59,20 @@ class MainActivity : ComponentActivity() {
 
     private val chatViewModel: ChatViewModel by viewModels {
         ChatViewModelFactory(application, providerSettings)
+    }
+
+    private val cardsViewModel: CardsViewModel by viewModels {
+        CardsViewModelFactory(application)
+    }
+
+    /** 当前底部导航页 */
+    private val currentScreen = mutableStateOf(AppScreen.CHAT)
+
+    /** 导入状态由 CardsViewModel 持有；这里只负责文件选择与桥接 */
+    private val filePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) cardsViewModel.importFrom(uri) { path ->
+            coreBridge?.importCard(path) ?: "core 进程未连接"
+        }
     }
 
     private val connection = object : ServiceConnection {
@@ -91,14 +107,15 @@ class MainActivity : ComponentActivity() {
     /** 根骨架：底部导航 + 页面切换 */
     @Composable
     private fun AppRoot() {
-        var current by remember { mutableStateOf(AppScreen.CHAT) }
+        val current = currentScreen.value
+        // remember 包一层 MutableState，切页状态在重组间保持
         Scaffold(
             bottomBar = {
                 NavigationBar {
                     for (screen in AppScreen.entries) {
                         NavigationBarItem(
                             selected = current == screen,
-                            onClick = { current = screen },
+                            onClick = { currentScreen.value = screen },
                             icon = { Text(text = screen.icon) },
                             label = { Text(text = screen.label) },
                         )
@@ -114,6 +131,13 @@ class MainActivity : ComponentActivity() {
                 when (current) {
                     AppScreen.HOME -> HomeScreen()
                     AppScreen.CHAT -> ChatScreen(chatViewModel, providerSettings.fontSp.value)
+                    AppScreen.CARDS -> CardsScreen(
+                        viewModel = cardsViewModel,
+                        onPickImport = { filePicker.launch("image/png") },
+                        onStartChat = { cardId ->
+                            chatViewModel.startChatWithCard(cardId) { currentScreen.value = AppScreen.CHAT }
+                        },
+                    )
                     AppScreen.SETTINGS -> SettingsScreen(providerSettings)
                 }
             }
@@ -131,7 +155,7 @@ class MainActivity : ComponentActivity() {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(text = "LiteTavern", style = MaterialTheme.typography.headlineMedium)
-            Text(text = "M1 · 直连 API 流式聊天 + 思考分离", style = MaterialTheme.typography.bodyMedium)
+            Text(text = "M2 · 大卡导入 + 世界书沉底引擎", style = MaterialTheme.typography.bodyMedium)
             // 点击后经 Binder 跨进程调用 core 进程，验证 AIDL 桥与独立进程存活
             Button(onClick = { pingCore() }) {
                 Text(text = "ping :core 进程")
@@ -154,6 +178,7 @@ class MainActivity : ComponentActivity() {
     private enum class AppScreen(val icon: String, val label: String) {
         HOME("🏗", "架构"),
         CHAT("💬", "聊天"),
+        CARDS("🗂", "卡片"),
         SETTINGS("⚙️", "设置"),
     }
 }

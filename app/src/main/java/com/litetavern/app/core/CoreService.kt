@@ -14,10 +14,14 @@ import android.os.IBinder
 class CoreService : Service() {
 
     private val binder = object : ICoreBridge.Stub() {
-        override fun version(): String = "LiteTavern core v0.1（:core 进程运行中）"
+        override fun version(): String = "LiteTavern core v0.2（:core 进程运行中）"
 
-        override fun importCard(path: String?): String =
-            "importCard 尚未实现（M2 大卡导入管线接入）"
+        override fun importCard(path: String?): String {
+            val target = path ?: return "路径为空"
+            // Binder 线程同步执行；大卡十几秒属正常，调用方在 IO 线程等待
+            return runCatching { CardImporter.import(applicationContext, target) }
+                .getOrElse { "导入失败：${it.message}" }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

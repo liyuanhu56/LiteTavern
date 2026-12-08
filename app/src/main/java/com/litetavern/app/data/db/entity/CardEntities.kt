@@ -53,6 +53,8 @@ data class CardEntryEntity(
     val enabled: Boolean = true,
     /** 插入位置，取值语义对齐 ST position */
     val position: Int = 0,
+    /** 深度注入深度（position=4 时生效），沉底排序使用 */
+    val depth: Int = 4,
     val sortKey: Int = 0,
 )
 

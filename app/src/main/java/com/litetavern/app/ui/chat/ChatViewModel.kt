@@ -6,8 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.litetavern.app.data.card.WorldBookAssembler
 import com.litetavern.app.data.db.AppDatabase
 import com.litetavern.app.data.db.entity.ChatEntity
+import com.litetavern.app.data.db.entity.CardEntryEntity
 import com.litetavern.app.data.db.entity.MessageEntity
 import com.litetavern.app.data.llm.ChatRequest
 import com.litetavern.app.data.llm.LlmEvent
@@ -15,13 +17,13 @@ import com.litetavern.app.data.llm.MessageWire
 import com.litetavern.app.data.llm.SseChatClient
 import com.litetavern.app.data.settings.ProviderSettings
 import android.app.Application
-import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** 一条气泡的 UI 形态：思考与正文分列，附缓存命中摘要 */
 data class ChatBubble(
@@ -42,11 +44,11 @@ data class ChatUiState(
 )
 
 /**
- * 聊天页 ViewModel（M1）。
+ * 聊天页 ViewModel。
  *
  * - 流式期间内容只驻留内存，结束时一次性落库（避免高频写库）；
  * - 网关把推理混进正文时按内联思考标签拆分，正文槽保持纯净；
- * - 失败与中止都保留已生成的部分内容。
+ * - 世界书按绿灯沉底规则组装：蓝灯进固定前缀、绿灯命中沉尾段。
  */
 class ChatViewModel(
     private val db: AppDatabase,
@@ -58,24 +60,63 @@ class ChatViewModel(
         private set
 
     private var chatId: Long = -1L
+    private var cardEntries: List<CardEntryEntity> = emptyList()
+    private var messagesJob: Job? = null
     private var streamJob: Job? = null
 
     init {
-        loadChat()
+        loadLatestChat()
     }
 
-    /** 确保存在一个会话并订阅其消息流 */
-    private fun loadChat() {
+    /** 首次进入：取最近会话，没有就建一个空会话 */
+    private fun loadLatestChat() {
         viewModelScope.launch(Dispatchers.IO) {
             val existing = db.chatDao().latestChat()
-            chatId = existing?.id ?: db.chatDao().insertChat(
+            val target = existing?.id ?: db.chatDao().insertChat(
                 ChatEntity(
+                    cardId = 0L,
                     title = "默认会话",
                     createdAt = System.currentTimeMillis(),
                     updatedAt = System.currentTimeMillis(),
                 )
             )
-            db.chatDao().observeMessages(chatId).collect { rows ->
+            switchChat(target)
+        }
+    }
+
+    /** 「用这张卡聊天」：定位或创建该卡的会话并切换 */
+    fun startChatWithCard(cardId: Long, onReady: () -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val chat = db.chatDao().chatByCard(cardId) ?: db.chatDao().insertChat(
+                ChatEntity(
+                    cardId = cardId,
+                    title = "会话",
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+            switchChat(chat.id)
+        }
+        onReady()
+    }
+
+    /** 会话切换：重置消息订阅与卡片条目缓存 */
+    private suspend fun switchChat(target: Long) = withContext(Dispatchers.IO) {
+        chatId = target
+        val chat = db.chatDao().chatById(target)
+        cardEntries = if (chat != null && chat.cardId > 0) {
+            db.cardDao().entriesForCard(chat.cardId)
+        } else {
+            emptyList()
+        }
+        subscribeMessages(target)
+    }
+
+    /** 订阅消息流：切会话时先取消旧订阅 */
+    private fun subscribeMessages(target: Long) {
+        messagesJob?.cancel()
+        messagesJob = viewModelScope.launch(Dispatchers.IO) {
+            db.chatDao().observeMessages(target).collect { rows ->
                 uiState = uiState.copy(
                     messages = rows.map { row ->
                         ChatBubble(
@@ -98,9 +139,8 @@ class ChatViewModel(
             uiState = uiState.copy(error = "请先到「设置」填写 API 地址、密钥与模型")
             return
         }
-        // 生成期间的再次点击被忽略；停止走 stop()
         streamJob = viewModelScope.launch {
-            // 先落用户消息，历史随后从库里取，保证与界面一致
+            // 先落用户消息，历史随后从库里取
             withContext(Dispatchers.IO) {
                 db.chatDao().insertMessage(
                     MessageEntity(
@@ -114,10 +154,16 @@ class ChatViewModel(
             val history = withContext(Dispatchers.IO) {
                 db.chatDao().messagesOnce(chatId).map { row -> MessageWire(row.role, row.content) }
             }
-            // 固定 system 前缀 + append-only 历史：前缀字节稳定才能吃满供应商前缀缓存
+            // 世界书组装：扫描最近 3 条 + 本条输入；蓝灯进前缀、绿灯沉尾
+            val scanText = history.takeLast(3).joinToString("\n") { it.content }
+            val segments = WorldBookAssembler.assemble(cardEntries, scanText)
             val wire = buildList {
-                if (settings.systemPrompt.isNotBlank()) add(MessageWire("system", settings.systemPrompt))
+                val prefix = listOf(settings.systemPrompt, segments.prefixText)
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n\n")
+                if (prefix.isNotBlank()) add(MessageWire("system", prefix))
                 addAll(history)
+                if (segments.tailText.isNotBlank()) add(MessageWire("system", segments.tailText))
             }
             uiState = uiState.copy(streaming = true, streamingBody = "", streamingReasoning = "", error = null)
             var bodyBuf = ""

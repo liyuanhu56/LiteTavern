@@ -21,7 +21,7 @@ import com.litetavern.app.data.db.entity.PresetEntity
 import com.litetavern.app.data.db.entity.PresetEntryEntity
 
 /**
- * 主数据库 v1：主进程与 :core 进程各自打开同一文件，写事务由 SQLite 串行化。
+ * 主数据库：主进程与 :core 进程各自打开同一文件，写事务由 SQLite 串行化。
  *
  * M2 起大卡导入迁移到 :core 进程后，通过 ContentProvider 暴露跨进程写入口。
  */
@@ -38,7 +38,7 @@ import com.litetavern.app.data.db.entity.PresetEntryEntity
         PresetEntity::class,
         PresetEntryEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -60,7 +60,10 @@ abstract class AppDatabase : RoomDatabase() {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "litetavern.db",
-            ).build().also { instance = it }
+            )
+                // M2 阶段结构演进允许破坏式迁移：聊天数据尚为测试数据，卡片可重导
+                .fallbackToDestructiveMigration()
+                .build().also { instance = it }
         }
     }
 }

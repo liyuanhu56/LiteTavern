@@ -19,6 +19,12 @@ interface ChatDao {
     @Query("SELECT * FROM chats ORDER BY updatedAt DESC LIMIT 1")
     suspend fun latestChat(): ChatEntity?
 
+    @Query("SELECT * FROM chats WHERE id = :chatId")
+    suspend fun chatById(chatId: Long): ChatEntity?
+
+    @Query("SELECT * FROM chats WHERE cardId = :cardId ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun chatByCard(cardId: Long): ChatEntity?
+
     @Insert
     fun insertMessage(message: MessageEntity): Long
 
