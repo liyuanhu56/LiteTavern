@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.litetavern.app.data.db.entity.PresetEntity
 import com.litetavern.app.data.db.entity.PresetEntryEntity
+import kotlinx.coroutines.flow.Flow
 
 /** 预设读写。 */
 @Dao
