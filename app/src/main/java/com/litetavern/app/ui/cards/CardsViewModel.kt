@@ -89,7 +89,7 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         file.absolutePath
     }.getOrNull()
 
-})
+}
 
 /** Compose 工厂 */
 class CardsViewModelFactory(private val app: Application) : ViewModelProvider.Factory {
