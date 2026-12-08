@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
                     AppScreen.CHAT -> ChatScreen(chatViewModel, providerSettings.fontSp.value)
                     AppScreen.CARDS -> CardsScreen(
                         viewModel = cardsViewModel,
-                        onPickImport = { filePicker.launch("image/png") },
+                        onPickImport = { filePicker.launch(arrayOf("image/png", "image/jpeg")) },
                         onStartChat = { cardId ->
                             chatViewModel.startChatWithCard(cardId) { currentScreen.value = AppScreen.CHAT }
                         },
