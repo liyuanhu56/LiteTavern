@@ -102,7 +102,7 @@ private fun MessageRow(bubble: ChatBubble) {
     if (bubble.isUser) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.End,
+            horizontalArrangement = Arrangement.End,
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.primary,
