@@ -1,0 +1,46 @@
+package com.litetavern.app.data.db.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.litetavern.app.data.db.entity.CardEntryEntity
+import com.litetavern.app.data.db.entity.CardEntity
+import com.litetavern.app.data.db.entity.CardRegexEntity
+import com.litetavern.app.data.db.entity.CardScriptEntity
+import kotlinx.coroutines.flow.Flow
+
+/** 卡片与其附属资产的读写。 */
+@Dao
+interface CardDao {
+
+    @Insert
+    fun insertCard(card: CardEntity): Long
+
+    @Query("UPDATE cards SET updatedAt = :time, avatarPath = :avatarPath WHERE id = :cardId")
+    fun updateCardAssets(cardId: Long, avatarPath: String, time: Long)
+
+    @Query("SELECT * FROM cards ORDER BY updatedAt DESC")
+    fun observeCards(): Flow<List<CardEntity>>
+
+    @Query("SELECT * FROM cards WHERE id = :cardId")
+    fun cardById(cardId: Long): CardEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertEntries(entries: List<CardEntryEntity>)
+
+    @Query("SELECT * FROM card_entries WHERE cardId = :cardId ORDER BY sortKey")
+    fun entriesForCard(cardId: Long): List<CardEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertRegexes(items: List<CardRegexEntity>)
+
+    @Query("SELECT * FROM card_regex WHERE cardId = :cardId ORDER BY sortKey")
+    fun regexesForCard(cardId: Long): List<CardRegexEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertScripts(items: List<CardScriptEntity>)
+
+    @Query("SELECT * FROM card_scripts WHERE cardId = :cardId ORDER BY sortKey")
+    fun scriptsForCard(cardId: Long): List<CardScriptEntity>
+}

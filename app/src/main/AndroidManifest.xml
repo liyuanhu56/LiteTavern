@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:name=".LiteTavernApp"
+        android:label="LiteTavern"
+        android:largeHeap="true"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 双进程骨架：:core 独立堆承载大卡导入与向量批处理，崩溃与主进程隔离 -->
+        <service
+            android:name=".core.CoreService"
+            android:exported="false"
+            android:process=":core" />
+    </application>
+
+</manifest>
