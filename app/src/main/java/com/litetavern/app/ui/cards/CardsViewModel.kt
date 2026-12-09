@@ -269,6 +269,18 @@ class CardsViewModel(private val app: Application) : ViewModel() {
     }.getOrDefault(emptyList())
 
     /**
+     * 剥掉 Markdown 代码围栏：插件内容常见 ```javascript ... ``` 包裹，
+     * 原样当 JS 加载会在围栏行报 Unexpected token '{'。
+     */
+    private fun stripCodeFence(code: String): String {
+        val text = code.trim()
+        if (!text.startsWith("```")) return code
+        val body = text.substringAfter('\n', "")
+        val end = body.lastIndexOf("```")
+        return if (end >= 0) body.substring(0, end).trim() else body.trim()
+    }
+
+    /**
      * 该卡自己的会话 id（与聊天页共用同一条，不另起「终端会话」）。
      * 无会话就地开一个：终端脚本的楼层读写都落在这条会话里，聊天页立即可见。
      */
