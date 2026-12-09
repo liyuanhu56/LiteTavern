@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(text = "LiteTavern", style = MaterialTheme.typography.headlineMedium)
-            Text(text = "M2 · 大卡导入 + 世界书沉底引擎", style = MaterialTheme.typography.bodyMedium)
+            Text(text = "M3 · 酒馆助手终端宿主 + 续写缓存保护", style = MaterialTheme.typography.bodyMedium)
             // 点击后经 Binder 跨进程调用 core 进程，验证 AIDL 桥与独立进程存活
             Button(onClick = { pingCore() }) {
                 Text(text = "ping :core 进程")
