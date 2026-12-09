@@ -3,6 +3,7 @@ package com.litetavern.app.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.litetavern.app.data.llm.SseChatClient
@@ -138,6 +141,24 @@ fun SettingsScreen(settings: ProviderSettings) {
             onValueChange = { settings.setFontSp(it) },
             valueRange = 12f..28f,
         )
+        // 世界书绿灯总开关：关掉后所有关键词条目一律不进提示词（蓝灯常驻不受影响）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "世界书关键词激活", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = "总开关：关掉后绿灯条目一律不发（蓝灯常驻照发）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.greenActivationEnabled.value,
+                onCheckedChange = { settings.setGreenActivationEnabled(it) },
+            )
+        }
         Button(
             onClick = {
                 settings.baseUrl = baseUrl.value

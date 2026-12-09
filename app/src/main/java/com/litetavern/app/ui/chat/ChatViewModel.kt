@@ -157,7 +157,11 @@ class ChatViewModel(
             }
             // 世界书组装：扫描最近 3 条 + 本条输入；蓝灯进前缀、绿灯沉尾
             val scanText = history.takeLast(3).joinToString("\n") { it.content }
-            val segments = WorldBookAssembler.assemble(cardEntries, scanText)
+            val segments = WorldBookAssembler.assemble(
+                cardEntries,
+                scanText,
+                greenGlobalOn = settings.greenActivationEnabled.value,
+            )
             val wire = buildList {
                 val prefix = listOf(settings.systemPrompt, segments.prefixText)
                     .filter { it.isNotBlank() }
