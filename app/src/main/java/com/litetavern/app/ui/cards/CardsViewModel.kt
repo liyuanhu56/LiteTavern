@@ -14,6 +14,7 @@ import com.litetavern.app.data.db.entity.CardEntryEntity
 import com.litetavern.app.data.db.entity.CardEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,7 +52,6 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         selectedCardId = cardId
         viewModelScope.launch(Dispatchers.IO) {
             entries = db.cardDao().entriesForCard(cardId)
-            refreshScripts(cardId)
         }
     }
 
@@ -115,20 +115,31 @@ class CardsViewModel(private val app: Application) : ViewModel() {
             .map { script -> script.name to script.codePath }
     }.getOrDefault(emptyList())
 
-    /** 当前展开卡的脚本列表（终端会加载其中 enabled 的） */
-    var scripts by mutableStateOf<List<com.litetavern.app.data.db.entity.CardScriptEntity>>(emptyList())
-        private set
+    /** 脚本面板当前查看的卡 id */
+    private val scriptCardId = mutableStateOf(-1L)
 
-    /** 展开某卡时连带刷新脚本列表 */
-    private fun refreshScripts(cardId: Long) {
-        scripts = runCatching { db.cardDao().scriptsForCard(cardId) }.getOrDefault(emptyList())
+    /** 当前查看卡的脚本列表：Room Flow 驱动，导入/开关/删除/重启后自动同步 */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val scripts: kotlinx.coroutines.flow.StateFlow<List<com.litetavern.app.data.db.entity.CardScriptEntity>> =
+        androidx.compose.runtime.snapshotFlow { scriptCardId.value }
+            .flatMapLatest { id ->
+                if (id <= 0) {
+                    kotlinx.coroutines.flow.flowOf(emptyList())
+                } else {
+                    db.cardDao().observeScripts(id)
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** 切换脚本面板查看的卡（点开脚本管理时调用，保证重启后也能读到库） */
+    fun loadScripts(cardId: Long) {
+        scriptCardId.value = cardId
     }
 
     /** 切换脚本启用位 */
     fun toggleScript(scriptId: Long, enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             db.cardDao().updateScriptEnabled(scriptId, enabled)
-            if (selectedCardId > 0) refreshScripts(selectedCardId)
         }
     }
 
@@ -137,7 +148,6 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             db.cardDao().deleteScript(scriptId)
             runCatching { File(app.filesDir, codePath).delete() }
-            if (selectedCardId > 0) refreshScripts(selectedCardId)
         }
     }
 
@@ -198,7 +208,7 @@ class CardsViewModel(private val app: Application) : ViewModel() {
             }
             db.cardDao().insertScripts(entities)
             scriptImportState = "已导入 ${entities.size} 个插件：" + entities.joinToString("、") { it.name }
-            refreshScripts(cardId)
+            scriptCardId.value = cardId
         }
     }
 

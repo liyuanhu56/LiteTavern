@@ -47,6 +47,10 @@ interface CardDao {
     @Query("SELECT * FROM card_scripts WHERE cardId = :cardId ORDER BY sortKey")
     fun scriptsForCard(cardId: Long): List<CardScriptEntity>
 
+    /** 脚本列表观察版：导入/开关/删除后界面自动刷新，重启后也能立刻读到库里的数据 */
+    @Query("SELECT * FROM card_scripts WHERE cardId = :cardId ORDER BY sortKey")
+    fun observeScripts(cardId: Long): kotlinx.coroutines.flow.Flow<List<CardScriptEntity>>
+
     // ---- M3：酒馆助手桥（WebView JavaBridge 线程同步调用） ----
 
     @Query("UPDATE card_entries SET content = :content, keys = :keys WHERE id = :entryId")

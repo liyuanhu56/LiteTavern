@@ -47,6 +47,7 @@ fun CardsScreen(
     onImportScript: (Long) -> Unit,
 ) {
     val cards by viewModel.cards.collectAsState()
+    val cardScripts by viewModel.scripts.collectAsState()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
@@ -84,7 +85,8 @@ fun CardsScreen(
                     onStartChat = { onStartChat(card.id) },
                     onOpenHost = { onOpenHost(card.id) },
                     onImportScript = { onImportScript(card.id) },
-                    scripts = viewModel.scripts,
+                    onOpenScripts = { viewModel.loadScripts(card.id) },
+                    scripts = cardScripts,
                     onToggleScript = { id, on -> viewModel.toggleScript(id, on) },
                     onDeleteScript = { id, path -> viewModel.deleteScript(id, path) },
                 )
@@ -114,12 +116,12 @@ private fun CardItem(
     onStartChat: () -> Unit,
     onOpenHost: () -> Unit,
     onImportScript: () -> Unit,
+    onOpenScripts: () -> Unit,
     scripts: List<com.litetavern.app.data.db.entity.CardScriptEntity>,
     onToggleScript: (Long, Boolean) -> Unit,
     onDeleteScript: (Long, String) -> Unit,
 ) {
     var scriptsShown by remember { mutableStateOf(false) }
-    val onToggleScripts = { scriptsShown = !scriptsShown }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(text = card.name, style = MaterialTheme.typography.titleMedium)
@@ -145,7 +147,10 @@ private fun CardItem(
                 TextButton(onClick = onImportScript) {
                     Text(text = "导入插件")
                 }
-                TextButton(onClick = onToggleScripts) {
+                TextButton(onClick = {
+                    scriptsShown = !scriptsShown
+                    if (scriptsShown) onOpenScripts()
+                }) {
                     Text(text = if (scriptsShown) "收起脚本" else "脚本管理${if (scripts.isNotEmpty()) " (${scripts.size})" else ""}")
                 }
             }
