@@ -5,15 +5,30 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <style>
   html, body { margin: 0; height: 100%; background: #111318; color: #e6e6e6; font: 13px/1.5 system-ui, sans-serif; }
-  #console { padding: 8px 10px; overflow-y: auto; box-sizing: border-box; height: 100%; }
+  /* 脚本渲染区：让脚本按自己内容自然排版，不强制占满屏 */
+  #app { display: block; }
+  /* 日志浮层：默认收起，点右下角小圆钮展开（不挡脚本界面） */
+  #console {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 45%;
+    padding: 8px 10px; overflow-y: auto; box-sizing: border-box;
+    background: rgba(13,15,20,0.96); border-top: 1px solid #2b3138;
+    display: none; z-index: 99999;
+  }
+  #console.open { display: block; }
+  #logbtn {
+    position: fixed; right: 10px; bottom: 10px; width: 40px; height: 40px;
+    border-radius: 20px; background: rgba(35,40,48,0.92); color: #c9d1d9;
+    border: 1px solid #444c56; font-size: 15px; line-height: 38px; text-align: center;
+    z-index: 100000;
+  }
   .line { padding: 2px 0; word-break: break-all; white-space: pre-wrap; }
   .ok { color: #7dd87d; } .err { color: #ff7b72; } .dim { color: #8b949e; }
-  #app { display: none; height: 100%; }
 </style>
 </head>
 <body>
-<div id="console"></div>
 <div id="app"></div>
+<div id="logbtn">≡</div>
+<div id="console"></div>
 <script>
 "use strict";
 // ============================================================
@@ -34,6 +49,20 @@
     box.scrollTop = box.scrollHeight;
   };
   window.__LTLog = log;
+
+  // 日志浮层开关
+  document.getElementById('logbtn').addEventListener('click', function () {
+    document.getElementById('console').classList.toggle('open');
+  });
+  // 脚本报错进日志面板（否则脚本崩了界面一片空白，无从定位）
+  window.onerror = function (msg, src, line, col) {
+    log('脚本异常: ' + msg + ' @' + (src || '') + ':' + line, 'err');
+    return false;
+  };
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason || {};
+    log('未处理 Promise 拒绝: ' + (r.message || r), 'err');
+  });
 
   // ---------- 事件总线 ----------
   var listeners = {};   // event -> [{fn, once, last}]
