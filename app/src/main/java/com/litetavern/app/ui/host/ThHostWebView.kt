@@ -75,7 +75,11 @@ fun ThHostWebView(
                                     "application/javascript", "utf-8", file.inputStream(),
                                 )
                             }
-                            return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null)
+                            return WebResourceResponse(
+                                "text/plain", "utf-8", 404, "Not Found",
+                                java.util.Collections.emptyMap<String, String>(),
+                                java.io.ByteArrayInputStream(ByteArray(0)),
+                            )
                         }
                         return assetLoader.shouldInterceptRequest(request.url)
                     }
