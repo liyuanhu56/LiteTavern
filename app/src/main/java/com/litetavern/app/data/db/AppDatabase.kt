@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.litetavern.app.data.db.dao.CardDao
 import com.litetavern.app.data.db.dao.ChatDao
 import com.litetavern.app.data.db.dao.EmbeddingDao
@@ -38,7 +40,7 @@ import com.litetavern.app.data.db.entity.PresetEntryEntity
         PresetEntity::class,
         PresetEntryEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -61,12 +63,28 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "litetavern.db",
             )
-                // M2 阶段结构演进允许破坏式迁移：聊天数据尚为测试数据，卡片可重导
+                // 增量迁移：只加列不清库，已导入的大卡与聊天记录保住
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                // 兜底：遇到未覆盖的结构变更才走破坏式重建
                 .fallbackToDestructiveMigration()
                 // M3：终端入口在主线程做少量按 id 同步查询（毫秒级），
                 // 大卡导入与批处理全部在 :core 进程后台执行，不受此开关影响
                 .allowMainThreadQueries()
                 .build().also { instance = it }
+        }
+
+        /** v2→v3：消息表加续写提示词快照列 */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN promptTail TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** v3→v4：世界书条目加三态覆盖位（0=跟随全局） */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE card_entries ADD COLUMN overrideState INTEGER NOT NULL DEFAULT 0")
+            }
         }
     }
 }
