@@ -18,9 +18,23 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        // 固定 keystore 入库：CI 与本地构建签名一致，可覆盖安装不卸载
+        create("stable") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "litetavern"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("stable")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("stable")
         }
     }
 
