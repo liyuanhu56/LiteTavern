@@ -238,5 +238,4 @@ private fun EntryDialog(
             }
         },
     )
-    }
 }
