@@ -57,7 +57,7 @@ fun ThHostWebView(
                 // 注入元数据：脚本名 + 拦截 URL（内容经 shouldInterceptRequest 从 filesDir 流式供给）
                 // scriptSources 为 (name, codePath)；codePath 形如 cards/{id}/scripts/{i}.js
                 val scriptMeta = scriptSources.map { (name, codePath) ->
-                    "{name:${com.google.gson.Gson().toJson(name)},url:'/script$codePath'}"
+                    "{name:${com.google.gson.Gson().toJson(name)},url:'/script/$codePath'}"
                 }
                 val bootstrap = "window.__LTScripts=[" + scriptMeta.joinToString(",") + "];"
                 webViewClient = object : WebViewClient() {
@@ -67,8 +67,9 @@ fun ThHostWebView(
                     ): WebResourceResponse? {
                         val path = request.url.path ?: return null
                         // 卡脚本：/script + codePath → filesDir 流式供给，无 evaluateJavascript 体量上限
-                        if (path.startsWith("/script/")) {
-                            val rel = path.removePrefix("/script/")
+                        if (path.startsWith("/script/") || path.startsWith("/scriptcards/")) {
+                            // 兼容历史拼接（/scriptcards/...）与正确形式（/script/cards/...）
+                            val rel = path.removePrefix("/script/").removePrefix("/scriptcards/")
                             val file = File(context.filesDir, rel)
                             if (file.exists()) {
                                 return WebResourceResponse(

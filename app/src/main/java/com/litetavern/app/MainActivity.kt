@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.OutlinedButtonItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -205,12 +207,19 @@ class MainActivity : ComponentActivity() {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(text = "LiteTavern", style = MaterialTheme.typography.headlineMedium)
-            Text(text = "M3 · 酒馆助手终端宿主 + 续写缓存保护", style = MaterialTheme.typography.bodyMedium)
+            Text(text = "M4 · 酒馆助手宿主 + 脚本日志", style = MaterialTheme.typography.bodyMedium)
             // 点击后经 Binder 跨进程调用 core 进程，验证 AIDL 桥与独立进程存活
             Button(onClick = { pingCore() }) {
                 Text(text = "ping :core 进程")
             }
             Text(text = coreStatus.value, style = MaterialTheme.typography.bodySmall)
+            // 宿主日志：WebView 内脚本的日志/报错/API 调用都落盘在这里
+            OutlinedButton(onClick = {
+                cardsViewModel.loadHostLog()
+                showLogs.value = true
+            }) {
+                Text(text = "宿主日志")
+            }
         }
     }
 
