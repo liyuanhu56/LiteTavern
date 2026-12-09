@@ -78,4 +78,12 @@ interface CardDao {
         depth: Int,
         sortKey: Int,
     )
+
+    /** 脚本启用位切换（终端只加载 enabled 的脚本） */
+    @Query("UPDATE card_scripts SET enabled = :enabled WHERE id = :scriptId")
+    fun updateScriptEnabled(scriptId: Long, enabled: Boolean)
+
+    /** 删除脚本（连同落盘文件由调用方清理） */
+    @Query("DELETE FROM card_scripts WHERE id = :scriptId")
+    fun deleteScript(scriptId: Long)
 }

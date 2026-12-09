@@ -51,6 +51,7 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         selectedCardId = cardId
         viewModelScope.launch(Dispatchers.IO) {
             entries = db.cardDao().entriesForCard(cardId)
+            refreshScripts(cardId)
         }
     }
 
@@ -114,6 +115,32 @@ class CardsViewModel(private val app: Application) : ViewModel() {
             .map { script -> script.name to script.codePath }
     }.getOrDefault(emptyList())
 
+    /** 当前展开卡的脚本列表（终端会加载其中 enabled 的） */
+    var scripts by mutableStateOf<List<com.litetavern.app.data.db.entity.CardScriptEntity>>(emptyList())
+        private set
+
+    /** 展开某卡时连带刷新脚本列表 */
+    private fun refreshScripts(cardId: Long) {
+        scripts = runCatching { db.cardDao().scriptsForCard(cardId) }.getOrDefault(emptyList())
+    }
+
+    /** 切换脚本启用位 */
+    fun toggleScript(scriptId: Long, enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.cardDao().updateScriptEnabled(scriptId, enabled)
+            if (selectedCardId > 0) refreshScripts(selectedCardId)
+        }
+    }
+
+    /** 删除脚本：先删表行，再删落盘文件（失败不阻塞） */
+    fun deleteScript(scriptId: Long, codePath: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.cardDao().deleteScript(scriptId)
+            runCatching { File(app.filesDir, codePath).delete() }
+            if (selectedCardId > 0) refreshScripts(selectedCardId)
+        }
+    }
+
     /** 插件导入状态（卡片页展示一行结果） */
     var scriptImportState by mutableStateOf("")
         private set
@@ -147,14 +174,16 @@ class CardsViewModel(private val app: Application) : ViewModel() {
             var next = (existing.maxOfOrNull { it.sortKey } ?: -1) + 1
             var index = existing.size
             val entities = mutableListOf<com.litetavern.app.data.db.entity.CardScriptEntity>()
-            for ((name, content, enabled) in items) {
+            // 导入即启用：插件 JSON 里的 enabled 往往是导出时的关闭态（如桃mini 为 false），
+            // 直接沿用会让插件静默不加载；是否生效由卡片页的脚本管理开关决定
+            for ((name, content, _) in items) {
                 if (content.isBlank()) continue
                 val file = File(dir, "$index.js")
                 file.writeText(content)
                 entities += com.litetavern.app.data.db.entity.CardScriptEntity(
                     cardId = cardId,
                     name = name,
-                    enabled = enabled,
+                    enabled = true,
                     codePath = file.relativeTo(app.filesDir).path,
                     codeSha256 = "",
                     codeChars = content.length.toLong(),
@@ -169,6 +198,7 @@ class CardsViewModel(private val app: Application) : ViewModel() {
             }
             db.cardDao().insertScripts(entities)
             scriptImportState = "已导入 ${entities.size} 个插件：" + entities.joinToString("、") { it.name }
+            refreshScripts(cardId)
         }
     }
 

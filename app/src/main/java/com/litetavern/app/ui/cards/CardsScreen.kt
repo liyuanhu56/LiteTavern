@@ -84,6 +84,9 @@ fun CardsScreen(
                     onStartChat = { onStartChat(card.id) },
                     onOpenHost = { onOpenHost(card.id) },
                     onImportScript = { onImportScript(card.id) },
+                    scripts = viewModel.scripts,
+                    onToggleScript = { id, on -> viewModel.toggleScript(id, on) },
+                    onDeleteScript = { id, path -> viewModel.deleteScript(id, path) },
                 )
             }
         }
@@ -111,7 +114,12 @@ private fun CardItem(
     onStartChat: () -> Unit,
     onOpenHost: () -> Unit,
     onImportScript: () -> Unit,
+    scripts: List<com.litetavern.app.data.db.entity.CardScriptEntity>,
+    onToggleScript: (Long, Boolean) -> Unit,
+    onDeleteScript: (Long, String) -> Unit,
 ) {
+    var scriptsShown by remember { mutableStateOf(false) }
+    val onToggleScripts = { scriptsShown = !scriptsShown }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(text = card.name, style = MaterialTheme.typography.titleMedium)
@@ -131,9 +139,51 @@ private fun CardItem(
                 TextButton(onClick = onOpenHost) {
                     Text(text = "终端")
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // M4：导入酒馆助手脚本（.json 插件，如桃mini 自动开关世界书）
                 TextButton(onClick = onImportScript) {
                     Text(text = "导入插件")
+                }
+                TextButton(onClick = onToggleScripts) {
+                    Text(text = if (scriptsShown) "收起脚本" else "脚本管理${if (scripts.isNotEmpty()) " (${scripts.size})" else ""}")
+                }
+            }
+            // 脚本管理：启用位 + 删除
+            if (scriptsShown) {
+                if (scripts.isEmpty()) {
+                    Text(
+                        text = "这张卡还没有插件。点「导入插件」选酒馆助手 .json 脚本。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                for (script in scripts) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = script.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${script.codeChars / 1024}KB",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Switch(
+                            checked = script.enabled,
+                            onCheckedChange = { onToggleScript(script.id, it) },
+                        )
+                        TextButton(onClick = { onDeleteScript(script.id, script.codePath) }) {
+                            Text(text = "删", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
             }
             // 世界书条目：三态徽章 + 点开编辑
