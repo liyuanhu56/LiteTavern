@@ -258,9 +258,10 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         }
         arr.mapNotNull { el ->
             val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-            val content = o.get("content")?.takeIf { it.isJsonPrimitive }?.asString
+            val raw = o.get("content")?.takeIf { it.isJsonPrimitive }?.asString
                 ?: o.get("code")?.takeIf { it.isJsonPrimitive }?.asString
                 ?: return@mapNotNull null
+            val content = stripCodeFence(raw)
             val name = o.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: "未命名插件"
             val enabled = o.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: true
             Triple(name, content, enabled)

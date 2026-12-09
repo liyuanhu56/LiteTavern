@@ -27,6 +27,8 @@
 </head>
 <body>
 <div id="app"></div>
+<!-- Vue 全局：酒馆助手宿主会为脚本提供 Vue，堕天终端这类前端靠它渲染 -->
+<script src="/assets/vue.global.prod.js"></script>
 <div id="logbtn">≡</div>
 <div id="console"></div>
 <script>
@@ -132,6 +134,28 @@
     if (res.error) { log('replace 失败: ' + res.error, 'err'); return; }
     emit('variables_changed');
   };
+  // updateVariablesWith：读取→回调→写回（同步回调即可，异步回调按 Promise 处理）
+  window.updateVariablesWith = function (updater, option) {
+    var vars = window.getVariables(option);
+    var result = updater(vars);
+    if (result && typeof result.then === 'function') {
+      return result.then(function (r) { window.replaceVariables(r, option); return r; });
+    }
+    window.replaceVariables(result === undefined ? vars : result, option);
+    return result === undefined ? vars : result;
+  };
+  window._updateVariablesWith = window.updateVariablesWith;
+  // insertVariables：只补缺失键，不覆盖已有值
+  window.insertVariables = function (variables, option) {
+    var cur = window.getVariables(option) || {};
+    Object.keys(variables || {}).forEach(function (k) {
+      if (!(k in cur)) cur[k] = variables[k];
+    });
+    window.replaceVariables(cur, option);
+    return cur;
+  };
+  window.getAllVariables = function (option) { return window.getVariables(option); };
+
   window.deleteVariable = function (variable_path, option) {
     var res = tryParse(N.deleteVariable(variable_path), {});
     var ok = res && res.ok === true;
@@ -139,6 +163,13 @@
     // _.unset 语义：路径不存在也不报错，返回是否删了
     return { variables: vars, delete_occurred: ok && vars !== undefined };
   };
+
+  // 下划线别名（酒馆助手脚本常用 _getVariables / _insertOrAssignVariables 形式）
+  window._getAllVariables = window.getAllVariables;
+  window._getVariables = window.getVariables;
+  window._replaceVariables = window.replaceVariables;
+  window._insertOrAssignVariables = window.insertOrAssignVariables;
+  window._deleteVariable = window.deleteVariable;
 
   // ---------- 消息 ----------
   window.getChatMessages = function (range, opts) {
