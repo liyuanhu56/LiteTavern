@@ -186,6 +186,30 @@
     emit('world_info_updated');
   };
 
+  // ---------- 世界书条目（桃mini 绿灯插件依赖） ----------
+  window.getWorldbookNames = function () { return tryParse(N.getWorldbookNames(), []); };
+  window.getCharWorldbookNames = function () { return tryParse(N.getCharWorldbookNames(), { primary: null, additional: [] }); };
+  window.getLorebookEntries = function (name, options) {
+    var rows = tryParse(N.getLorebookEntries(name || ''), []);
+    if (options && options.filter && options.filter !== 'none') {
+      var f = options.filter;
+      rows = rows.filter(function (r) {
+        return Object.keys(f).every(function (k) {
+          var actual = r[k], want = f[k];
+          if (Array.isArray(actual)) return (want || []).every(function (v) { return actual.indexOf(v) >= 0; });
+          if (typeof actual === 'string') return actual.indexOf(want) >= 0;
+          return actual === want;
+        });
+      });
+    }
+    return rows;
+  };
+  window.setLorebookEntries = function (name, entries) {
+    var res = tryParse(N.setLorebookEntries(name || '', JSON.stringify(entries || [])), []);
+    emit('world_info_updated');
+    return Array.isArray(res) ? res : [];
+  };
+
   // ---------- 宏 / 设置 / 占位 ----------
   window.substitudeMacros = function (text) { return N.substitudeMacros(text); };
   window.saveSettings = function (settings) { N.saveSettings(JSON.stringify(settings)); };

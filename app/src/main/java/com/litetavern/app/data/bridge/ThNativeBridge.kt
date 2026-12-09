@@ -176,6 +176,139 @@ class ThNativeBridge(
         OK
     }.getOrDefault(err("世界书更新失败"))
 
+    // ---- getLorebookEntries / setLorebookEntries（桃mini 绿灯插件依赖） ----
+
+    /** 本卡世界书名（单书模型：卡名即书名） */
+    @JavascriptInterface
+    fun getWorldbookNames(): String = runCatching {
+        val name = db.cardDao().cardById(cardId)?.name ?: "世界书"
+        JsonArray().apply { add(name) }.toString()
+    }.getOrDefault("[]")
+
+    /** 角色绑定世界书：primary=本卡世界书，additional 空 */
+    @JavascriptInterface
+    fun getCharWorldbookNames(): String = runCatching {
+        val name = db.cardDao().cardById(cardId)?.name ?: "世界书"
+        JsonObject().apply {
+            addProperty("primary", name)
+            add("additional", JsonArray())
+        }.toString()
+    }.getOrDefault("{}")
+
+    /**
+     * getLorebookEntries：按 JSR 的 LorebookEntry 形态返回全量条目。
+     * 名字不匹配也返回本卡条目（单书模型，插件传任何名字都能工作）。
+     */
+    @JavascriptInterface
+    fun getLorebookEntries(name: String?): String = runCatching {
+        val arr = JsonArray()
+        db.cardDao().entriesForCard(cardId).forEachIndexed { index, e ->
+            arr.add(
+                JsonObject().apply {
+                    addProperty("uid", e.id)
+                    addProperty("display_index", index)
+                    addProperty("comment", e.comment)
+                    addProperty("enabled", entryModeOn(e))
+                    addProperty("type", if (e.constant) "constant" else "selective")
+                    addProperty("position", positionName(e.position))
+                    addProperty("depth", e.depth)
+                    addProperty("order", e.sortKey)
+                    addProperty("probability", 100)
+                    addProperty("content", e.content)
+                    add("keys", keysArray(e.keys))
+                    add("key", keysArray(e.keys))
+                    add("keysecondary", keysArray(e.secondaryKeys))
+                    add("keys_secondary", keysArray(e.secondaryKeys))
+                    addProperty("logic", "and_any")
+                    add("filter", JsonArray())
+                    add("filters", JsonArray())
+                    addProperty("scan_depth", "same_as_global")
+                    addProperty("case_sensitive", "same_as_global")
+                    addProperty("match_whole_words", "same_as_global")
+                    addProperty("use_group_scoring", "same_as_global")
+                    addProperty("exclude_recursion", false)
+                    addProperty("prevent_recursion", false)
+                    addProperty("delay_until_recursion", false)
+                    addProperty("group", "")
+                    addProperty("group_prioritized", false)
+                    addProperty("group_weight", 100)
+                    addProperty("sticky", 0)
+                    addProperty("cooldown", 0)
+                    addProperty("delay", 0)
+                }
+            )
+        }
+        arr.toString()
+    }.getOrDefault("[]")
+
+    /**
+     * setLorebookEntries：按 uid 局部更新（_.merge 语义——只写传了的字段）。
+     * 支持 enabled / comment / content / keys / type / position / depth / order。
+     */
+    @JavascriptInterface
+    fun setLorebookEntries(name: String?, json: String): String = runCatching {
+        val list = gson.fromJson(json, Array<EntryPatch>::class.java) ?: return@runCatching err("参数解析失败")
+        var hit = 0
+        for (patch in list) {
+            val uid = patch.uid ?: continue
+            val e = db.cardDao().entryById(uid) ?: continue
+            if (e.cardId != cardId) continue
+            val enabled = patch.enabled ?: entryModeOn(e)
+            val keys = patch.keys?.joinToString("\n") ?: e.keys
+            val content = patch.content ?: e.content
+            val constant = when (patch.type) {
+                "constant" -> true
+                "selective", "vectorized" -> false
+                else -> e.constant
+            }
+            val position = patch.position?.let { positionCode(it) } ?: e.position
+            db.cardDao().updateEntryFull(
+                entryId = uid,
+                comment = patch.comment ?: e.comment,
+                content = content,
+                keys = keys,
+                constant = constant,
+                enabled = enabled,
+                position = position,
+                depth = patch.depth ?: e.depth,
+                sortKey = patch.order ?: e.sortKey,
+            )
+            hit++
+        }
+        // 按 JSR 语义回传更新后的全量条目
+        getLorebookEntries(name)
+    }.getOrDefault(err("世界书更新失败"))
+
+    /** 条目当前是否生效（三态 3=关；自动态看 enabled） */
+    private fun entryModeOn(e: com.litetavern.app.data.db.entity.CardEntryEntity): Boolean = when (e.overrideState) {
+        1, 2 -> true
+        3 -> false
+        else -> e.enabled
+    }
+
+    /** ST 数值位置 → JSR 字符串位置 */
+    private fun positionName(position: Int): String = when (position) {
+        0 -> "before_character_definition"
+        1 -> "after_character_definition"
+        2 -> "before_example_messages"
+        3 -> "after_example_messages"
+        else -> "at_depth_as_system"
+    }
+
+    /** JSR 字符串位置 → ST 数值位置 */
+    private fun positionCode(name: String): Int = when (name) {
+        "before_character_definition" -> 0
+        "after_character_definition" -> 1
+        "before_example_messages" -> 2
+        "after_example_messages" -> 3
+        else -> 4
+    }
+
+    /** 换行分隔关键词 → JSON 数组 */
+    private fun keysArray(keys: String): JsonArray = JsonArray().apply {
+        keys.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+    }
+
     // ---------- 宏 / 设置 / 生成占位 ----------
 
     /** substitudeMacros：{{user}}/{{char}} + JS 侧注册宏由 shim 先行处理，这里兜底替换用户/角色名 */
@@ -230,6 +363,19 @@ class ThNativeBridge(
 
     /** createChatMessages 参数 */
     private data class MsgCreate(val role: Any? = null, val content: String? = null)
+
+    /** setLorebookEntries 参数（局部更新，字段可空） */
+    private data class EntryPatch(
+        val uid: Long? = null,
+        val enabled: Boolean? = null,
+        val comment: String? = null,
+        val content: String? = null,
+        val keys: List<String>? = null,
+        val type: String? = null,
+        val position: String? = null,
+        val depth: Int? = null,
+        val order: Int? = null,
+    )
 
     /** updateWorldbookWith 参数 */
     private data class WorldPatch(

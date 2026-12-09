@@ -267,6 +267,16 @@ private fun EntryDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // 灯色默认：蓝灯=开、绿灯=关键词，不改就不用动
+                Text(
+                    text = if (entry.constant) {
+                        "蓝灯默认就是「开」：无条件进前缀，不用设置"
+                    } else {
+                        "绿灯默认就是「关键词」：聊天里提到关键词才注入，不用设置"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 // 关键词：任何条目都可编辑（「关键词」模式靠它触发）
                 OutlinedTextField(
                     value = keys,

@@ -61,4 +61,21 @@ interface CardDao {
 
     @Query("UPDATE card_entries SET content = :content, enabled = :enabled WHERE id = :entryId")
     fun updateEntryContentAndEnabled(entryId: Long, content: String, enabled: Boolean)
+    /** setLorebookEntries：一次写回条目全字段（插件按 uid 局部更新） */
+    @Query(
+        "UPDATE card_entries SET comment = :comment, content = :content, keys = :keys, " +
+            "constant = :constant, enabled = :enabled, position = :position, depth = :depth, " +
+            "sortKey = :sortKey WHERE id = :entryId"
+    )
+    fun updateEntryFull(
+        entryId: Long,
+        comment: String,
+        content: String,
+        keys: String,
+        constant: Boolean,
+        enabled: Boolean,
+        position: Int,
+        depth: Int,
+        sortKey: Int,
+    )
 }
