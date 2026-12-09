@@ -39,6 +39,64 @@
 "use strict";
 // zod UMD 挂在 window.Zod，MVU 包以全局 z 取 schema 工厂（ webpack externals：6707(e){e.exports=z} ）
 window.z = (window.Zod && window.Zod.z) || undefined;
+// MVU 按 zod4 的 API 调 schema 方法，zod3 没有这两个（z 命名空间是 getter-only，不能改 z.object）：
+// - .loose()：放行未知键，等价 zod3 的 .passthrough()，补在对象 schema 原型
+// - .prefault(v)：输入为 undefined 时先把输入换成 v 再校验。补在 zod 基类原型上
+//   （transform/union 会把 schema 包成 ZodEffects，实例方法会失效），
+//   并同时拦内部 _parseSync 通道与公开 parse 入口，链路任意位置调用都生效
+(function patchZod4Api() {
+  var z = window.z;
+  if (!z || typeof z.object !== 'function') return;
+  var probe = z.object({});
+  var objProto = Object.getPrototypeOf(probe);
+  var baseProto = objProto ? Object.getPrototypeOf(objProto) : null;
+  if (objProto && typeof objProto.loose !== 'function') {
+    objProto.loose = function () { return this.passthrough(); };
+  }
+  if (baseProto && typeof baseProto.prefault !== 'function') {
+    baseProto.prefault = function (prefill) {
+      var self = this;
+      var sub = function (input) {
+        if (input && input.data === undefined) {
+          // 原地替换：zod3 的解析上下文带原型链与缓存 getter，整体拷贝会丢字段
+          try { input.data = prefill; } catch (e) {
+            input = Object.assign(Object.create(Object.getPrototypeOf(input)), input, { data: prefill });
+          }
+        }
+        return input;
+      };
+      // zod3 的父 schema（对象/联合）解析字段时走字段实例的 _parse，
+      // 公开 parse/safeParse 之外必须同时拦这条内部通道
+      var origParse = self._parse;
+      if (typeof origParse === 'function') {
+        self._parse = function (input) { return origParse.call(self, sub(input)); };
+      }
+      var origSync = self._parseSync;
+      if (typeof origSync === 'function') {
+        self._parseSync = function (input) { return origSync.call(self, sub(input)); };
+      }
+      var origAsync = self._parseAsync;
+      if (typeof origAsync === 'function') {
+        self._parseAsync = function (input) { return origAsync.call(self, sub(input)); };
+      }
+      var origPublic = self.parse;
+      var origSafe = self.safeParse;
+      if (typeof origPublic === 'function') {
+        self.parse = function (data, params) { return origPublic.call(self, data === undefined ? prefill : data, params); };
+      }
+      if (typeof origSafe === 'function') {
+        self.safeParse = function (data, params) { return origSafe.call(self, data === undefined ? prefill : data, params); };
+      }
+      return self;
+    };
+  }
+})();
+// 老 WebView 无 structuredClone：仅在缺失时兜底（堕天终端 SPA 会用到）
+if (typeof window.structuredClone !== 'function') {
+  window.structuredClone = function (v) {
+    return v === undefined ? v : JSON.parse(JSON.stringify(v));
+  };
+}
 // MVU 调 YAML.stringify / YAML.parseDocument().toJS()：以 js-yaml 提供等价实现
 if (window.jsyaml) {
     window.YAML = {
@@ -144,48 +202,6 @@ if (window.jsyaml) {
     WORLDINFO_UPDATED: 'world_info_updated',
   };
 
-  // ---------- TavernHelper 聚合对象（桃mini 等脚本按 window.TavernHelper.<api> 调用） ----------
-  window.TavernHelper = {
-    getVariables: window.getVariables,
-    insertOrAssignVariables: window.insertOrAssignVariables,
-    insertVariables: window.insertVariables,
-    replaceVariables: window.replaceVariables,
-    deleteVariable: window.deleteVariable,
-    updateVariablesWith: window.updateVariablesWith,
-    getAllVariables: window.getAllVariables,
-    getChatMessages: window.getChatMessages,
-    setChatMessages: window.setChatMessages,
-    createChatMessages: window.createChatMessages,
-    getCurrentMessageId: window.getCurrentMessageId,
-    getWorldbook: window.getWorldbook,
-    updateWorldbookWith: window.updateWorldbookWith,
-    getWorldbookNames: window.getWorldbookNames,
-    getCharWorldbookNames: window.getCharWorldbookNames,
-    getLorebookEntries: window.getLorebookEntries,
-    setLorebookEntries: window.setLorebookEntries,
-    substitudeMacros: window.substitudeMacros,
-    injectPrompts: window.injectPrompts,
-    uninjectPrompts: window.uninjectPrompts,
-    eventOn: window.eventOn,
-    eventOnce: window.eventOnce,
-    eventOff: window.eventOff,
-    eventEmit: window.eventEmit,
-    eventMakeLast: window.eventMakeLast,
-    getCharData: function () {
-      var ctx = window.SillyTavern.getContext();
-      var chars = ctx.characters || {};
-      var ch = chars[ctx.characterId];
-      if (!ch && typeof chars === 'object') {
-        var keys = Object.keys(chars);
-        ch = keys.length ? chars[keys[0]] : null;
-      }
-      return ch || { name: 'Char', description: '', personality: '', scenario: '', first_mes: '', mes_example: '' };
-    },
-    getCurrentCharPrimaryLorebook: function () {
-      return window.getCurrentCharPrimaryLorebook();
-    },
-  };
-
   // ---------- toastr（MVU 全局提示：落入宿主日志与浮层，不弹系统框） ----------
   window.toastr = {
     success: function (msg, title) { log('[toastr] ' + (title || '') + ' ' + (msg || ''), 'ok'); },
@@ -216,6 +232,8 @@ if (window.jsyaml) {
     var r = tryParse(N.getCharWorldbookNames(), {});
     return (r && r.primary) || null;
   };
+  // 酒馆助手版本：MVU 按 >=4.8.4 门槛校验能力，宿主按实现的 API 面对应基线版本
+  window.getTavernHelperVersion = function () { return '4.8.4'; };
 
   // ---------- 变量（桥线程同步返回，此处直接包装） ----------
   var N = window.__THNative;
@@ -434,10 +452,114 @@ if (window.jsyaml) {
     getCurrentChatId: function () { return window.SillyTavern.getContext().chatId; },
     getCurrentLocale: function () { return 'zh-CN'; },
     ToolManager: { isToolCallingSupported: function () { return false; } },
+    // 保存类：单 App 落库即时生效，留空操作并回报成功，避免 lodash debounce 收到非函数
+    saveChat: function () { return Promise.resolve(); },
+    saveSettingsDebounced: function () { return; },
+    saveMetadata: function (data) {
+      try { N.saveSettings(JSON.stringify(data || {})); } catch (e) { /* 忽略 */ }
+      return Promise.resolve();
+    },
+    updateChatMetadata: function (data) {
+      return window.SillyTavern.saveMetadata(data);
+    },
+    // 聊天数组：实时读桥，脚本侧 SillyTavern.chat / SillyTavern.chatMetadata 直接可用
+    get chat() { return window.SillyTavern.getContext().chat; },
+    get chatMetadata() { return window.SillyTavern.getContext().chatMetadata; },
+    get extensionSettings() { return window.SillyTavern.getContext().extensionSettings; },
+    get chatCompletionSettings() { return {}; },
+    get name2() { return window.SillyTavern.getContext().name2; },
+    get characterId() { return window.SillyTavern.getContext().characterId; },
+    get chatId() { return window.SillyTavern.getContext().chatId; },
+    getCharacterCardFields: function (fields) {
+      var ch = window.TavernHelper.getCharData();
+      var out = {};
+      (fields || []).forEach(function (k) { out[k] = ch[k]; });
+      return out;
+    },
+    getChatCompletionModel: function () { return ''; },
+    loadWorldInfo: function (name) {
+      // ST 的 World Info 形态：{entries:{uid:{...}}}（MVU 按 r.entries.values() 遍历）
+      var rows = window.getLorebookEntries(name || '');
+      var entries = {};
+      rows.forEach(function (r, i) {
+        entries[String(r.uid)] = {
+          uid: r.uid,
+          displayIndex: i,
+          comment: r.comment || '',
+          content: r.content || '',
+          key: r.key || [],
+          keysecondary: r.keysecondary || [],
+          constant: !!r.constant,
+          disable: !!r.disable,
+          position: r.position,
+          depth: r.depth,
+          order: r.order,
+          selective: false,
+          enabled: r.disable !== true,
+        };
+      });
+      return Promise.resolve({ entries: entries, name: name || '' });
+    },
+    registerMacro: function () { return; },
+    unregisterMacro: function () { return; },
+    unregisterFunctionTool: function () { return; },
+    // 弹窗：ST 页面交互，宿主无对应界面，日志留痕后返回默认取消
+    callGenericPopup: function (content, type, input) {
+      log('[popup] ' + type + ' ' + (typeof content === 'string' ? content.slice(0, 120) : ''), 'dim');
+      return Promise.resolve(window.SillyTavern.POPUP_RESULT.CANCELLED);
+    },
+    POPUP_TYPE: { TEXT: 1, CONFIRM: 2, INPUT: 3, DISPLAY: 4 },
+    POPUP_RESULT: { CANCELLED: 0, AFFIRMATIVE: 1, NEGATIVE: 2 },
   };
   if (window.parent && window.parent !== window) {
     try { window.parent.SillyTavern = window.SillyTavern; } catch (e) { /* 跨域忽略 */ }
+
+
   }
+
+
+  // ---------- TavernHelper 聚合对象（桃mini 等脚本按 window.TavernHelper.<api> 调用） ----------
+  window.TavernHelper = {
+    getVariables: window.getVariables,
+    insertOrAssignVariables: window.insertOrAssignVariables,
+    insertVariables: window.insertVariables,
+    replaceVariables: window.replaceVariables,
+    deleteVariable: window.deleteVariable,
+    updateVariablesWith: window.updateVariablesWith,
+    getAllVariables: window.getAllVariables,
+    getChatMessages: window.getChatMessages,
+    setChatMessages: window.setChatMessages,
+    createChatMessages: window.createChatMessages,
+    getCurrentMessageId: window.getCurrentMessageId,
+    getWorldbook: window.getWorldbook,
+    updateWorldbookWith: window.updateWorldbookWith,
+    getWorldbookNames: window.getWorldbookNames,
+    getCharWorldbookNames: window.getCharWorldbookNames,
+    getLorebookEntries: window.getLorebookEntries,
+    setLorebookEntries: window.setLorebookEntries,
+    substitudeMacros: window.substitudeMacros,
+    injectPrompts: window.injectPrompts,
+    uninjectPrompts: window.uninjectPrompts,
+    eventOn: window.eventOn,
+    eventOnce: window.eventOnce,
+    eventOff: window.eventOff,
+    eventEmit: window.eventEmit,
+    eventMakeLast: window.eventMakeLast,
+    getCharData: function () {
+      var ctx = window.SillyTavern.getContext();
+      var chars = ctx.characters || {};
+      var ch = chars[ctx.characterId];
+      if (!ch && typeof chars === 'object') {
+        var keys = Object.keys(chars);
+        ch = keys.length ? chars[keys[0]] : null;
+      }
+      return ch || { name: 'Char', description: '', personality: '', scenario: '', first_mes: '', mes_example: '' };
+    },
+    getCurrentCharPrimaryLorebook: function () {
+      return window.getCurrentCharPrimaryLorebook();
+    },
+  };
+
 
   // ---------- 宏 / 设置 / 占位 ----------
   window.substitudeMacros = function (text) { return N.substitudeMacros(text); };
