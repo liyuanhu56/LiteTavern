@@ -63,13 +63,15 @@
     document.getElementById('console').classList.toggle('open');
   });
   // 脚本报错进日志面板（否则脚本崩了界面一片空白，无从定位）
-  window.onerror = function (msg, src, line, col) {
+  window.onerror = function (msg, src, line, col, err) {
     log('脚本异常: ' + msg + ' @' + (src || '') + ':' + line, 'err');
+    if (err && err.stack) log('  堆栈: ' + String(err.stack).split('\n').slice(0, 4).join(' ⏎ '), 'err');
     return false;
   };
   window.addEventListener('unhandledrejection', function (e) {
     var r = e.reason || {};
     log('未处理 Promise 拒绝: ' + (r.message || r), 'err');
+    if (r.stack) log('  堆栈: ' + String(r.stack).split('\n').slice(0, 4).join(' ⏎ '), 'err');
   });
 
   // ---------- 事件总线 ----------
@@ -276,6 +278,35 @@
     return Array.isArray(res) ? res : [];
   };
 
+  // ---------- 提示词注入（injectPrompts：终端用它塞系统提示） ----------
+  var injectedPrompts = [];
+  window.injectPrompts = function (prompts) {
+    if (Array.isArray(prompts)) injectedPrompts = injectedPrompts.concat(prompts);
+    else if (prompts) injectedPrompts.push(prompts);
+    return injectedPrompts.length;
+  };
+  window.uninjectPrompts = function (prompts) {
+    if (!prompts) { injectedPrompts = []; return 0; }
+    var ids = (Array.isArray(prompts) ? prompts : [prompts]).map(function (p) {
+      return typeof p === 'string' ? p : (p && (p.id || p.name));
+    });
+    injectedPrompts = injectedPrompts.filter(function (p) {
+      var k = typeof p === 'string' ? p : (p && (p.id || p.name));
+      return ids.indexOf(k) < 0;
+    });
+    return injectedPrompts.length;
+  };
+  window.getInjectedPrompts = function () { return injectedPrompts.slice(); };
+
+  // ---------- SillyTavern 上下文适配 ----------
+  // 终端脚本按 ST 页面编写：读 SillyTavern.getContext() 的 chatId/chat 等字段
+  window.SillyTavern = {
+    getContext: function () { return tryParse(N.getTavernContext(), {}); },
+  };
+  if (window.parent && window.parent !== window) {
+    try { window.parent.SillyTavern = window.SillyTavern; } catch (e) { /* 跨域忽略 */ }
+  }
+
   // ---------- 宏 / 设置 / 占位 ----------
   window.substitudeMacros = function (text) { return N.substitudeMacros(text); };
   window.saveSettings = function (settings) { N.saveSettings(JSON.stringify(settings)); };
@@ -300,7 +331,14 @@
     emit(msg.type, msg.data);
   };
 
-  log('宿主 shim 就绪：12 个 TavernHelper API 已挂载', 'ok');
+  var apiCount = ['getVariables','insertOrAssignVariables','insertVariables','replaceVariables','deleteVariable',
+    'updateVariablesWith','getChatMessages','setChatMessages','createChatMessages','getCurrentMessageId',
+    'getWorldbook','updateWorldbookWith','getLorebookEntries','setLorebookEntries','substitudeMacros',
+    'eventOn','injectPrompts','uninjectPrompts'].filter(function (k) {
+      return typeof window[k] === 'function';
+    }).length;
+  log('宿主 shim 就绪：' + apiCount + ' 个 TavernHelper API · SillyTavern.getContext ' +
+      (window.SillyTavern && window.SillyTavern.getContext ? '可用' : '缺失'), 'ok');
 
   // ---------- API 调用追踪：确认脚本到底在调什么（每 5 秒汇总一次，避免刷屏） ----------
   var callStats = {};

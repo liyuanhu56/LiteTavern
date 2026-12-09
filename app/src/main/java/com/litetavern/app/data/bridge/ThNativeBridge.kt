@@ -309,6 +309,59 @@ class ThNativeBridge(
         keys.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
     }
 
+    // ---------- ST 上下文适配（堕天终端按 SillyTavern 页面写，需要 getContext()） ----------
+
+    /**
+     * SillyTavern.getContext() 的数据源：会话 id、消息楼层、角色卡与用户名。
+     * 只提供终端实际读取的字段，其余给安全默认值。
+     */
+    @JavascriptInterface
+    fun getTavernContext(): String = runCatching {
+        val card = db.cardDao().cardById(cardId)
+        val messages = runBlockingSupport { db.chatDao().messagesOnce(chatId) }
+        val chatArr = JsonArray()
+        messages.forEach { m ->
+            chatArr.add(
+                JsonObject().apply {
+                    addProperty("name", if (m.role == "user") "User" else (card?.name ?: "Char"))
+                    addProperty("is_user", m.role == "user")
+                    addProperty("is_system", m.role == "system")
+                    addProperty("mes", m.content)
+                    addProperty("send_date", m.createdAt)
+                    add("extra", JsonObject())
+                    add("variables", JsonArray().apply { add(JsonObject()) })
+                    addProperty("swipe_id", 0)
+                    add("swipes", JsonArray().apply { add(m.content) })
+                }
+            )
+        }
+        val chars = JsonArray()
+        if (card != null) {
+            chars.add(
+                JsonObject().apply {
+                    addProperty("name", card.name)
+                    addProperty("avatar", "none")
+                    addProperty("description", card.description)
+                    addProperty("personality", card.personality)
+                    addProperty("scenario", card.scenario)
+                    addProperty("first_mes", card.firstMes)
+                    addProperty("mes_example", "")
+                }
+            )
+        }
+        JsonObject().apply {
+            addProperty("chatId", chatId.toString())
+            add("chat", chatArr)
+            add("characters", chars)
+            addProperty("characterId", 0)
+            addProperty("name1", "User")
+            addProperty("name2", card?.name ?: "Char")
+            addProperty("chatMetadata", "{}")
+            addProperty("extensionSettings", "{}")
+            addProperty("maxContext", 64000)
+        }.toString()
+    }.getOrDefault("{}")
+
     // ---------- 全局日志（宿主脚本日志落盘，App 内可查） ----------
 
     /** 日志文件上限：超出后只保留尾部，避免长跑无限增长 */
