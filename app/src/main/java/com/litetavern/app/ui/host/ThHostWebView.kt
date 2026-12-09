@@ -13,22 +13,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import androidx.webkit.WebViewAssetLoader
-import com.google.gson.Gson
 import com.litetavern.app.data.bridge.ThNativeBridge
+import java.io.File
 
 /**
  * 酒馆助手宿主 WebView：每卡一个实例，th_host.html 经 WebViewAssetLoader 从 assets 加载。
  *
  * - JS（V8）跑在 WebView 渲染进程沙箱，17MB SPA 不占主进程内存；
  * - [ThNativeBridge] 挂 __THNative：变量/消息/世界书读写；
- * - domStorage 开启，localStorage 由 WebView 持久化（脚本私有数据不丢）。
+ * - 卡内脚本不走 evaluateJavascript（有体量上限），而是拦截
+ *   /card_scripts/{序号}.js 从 filesDir 流式供给，注入的只有元数据。
  */
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 fun ThHostWebView(
     cardId: Long,
     chatId: Long,
-    scriptSources: List<Pair<String, String>>, // name -> code
+    scriptSources: List<Pair<String, String>>, // name -> code（仅用于元数据展示）
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -53,31 +54,40 @@ fun ThHostWebView(
                     allowFileAccess = false
                     cacheMode = WebSettings.LOAD_DEFAULT
                 }
-                val bootstrap = "window.__LTScripts=[" +
-                    scriptSources.joinToString(",") { (name, code) ->
-                        "{name:${Gson().toJson(name)},code:${Gson().toJson(code)}}"
-                    } + "];"
+                // 注入元数据：脚本名 + 拦截 URL（内容经 shouldInterceptRequest 从 filesDir 流式供给）
+                // scriptSources 为 (name, codePath)；codePath 形如 cards/{id}/scripts/{i}.js
+                val scriptMeta = scriptSources.map { (name, codePath) ->
+                    "{name:${com.google.gson.Gson().toJson(name)},url:'/script$codePath'}"
+                }
+                val bootstrap = "window.__LTScripts=[" + scriptMeta.joinToString(",") + "];"
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(
                         view: WebView,
                         request: WebResourceRequest,
-                    ): WebResourceResponse? =
-                        assetLoader.shouldInterceptRequest(request.url)
+                    ): WebResourceResponse? {
+                        val path = request.url.path ?: return null
+                        // 卡脚本：/script + codePath → filesDir 流式供给，无 evaluateJavascript 体量上限
+                        if (path.startsWith("/script/")) {
+                            val rel = path.removePrefix("/script/")
+                            val file = File(context.filesDir, rel)
+                            if (file.exists()) {
+                                return WebResourceResponse(
+                                    "application/javascript", "utf-8", file.inputStream(),
+                                )
+                            }
+                            return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null)
+                        }
+                        return assetLoader.shouldInterceptRequest(request.url)
+                    }
 
                     override fun onPageFinished(view: WebView, url: String) {
-                        // 卡脚本源码以全局数组预注入，shim 加载时消费
+                        // 元数据先行，页面轮询到 __LTScripts 后按 url 动态加载脚本
                         view.evaluateJavascript(bootstrap, null)
                     }
                 }
-                addJavascriptJavascriptInterfaceSafe(bridge)
-                // WebViewAssetLoader 默认域：https://appassets.androidplatform.net/assets/
+                addJavascriptInterface(bridge, "__THNative")
                 loadUrl("https://appassets.androidplatform.net/assets/th_host.html")
             }
         },
     )
-}
-
-/** @JavascriptInterface 挂载，统一入口便于审计 */
-private fun WebView.addJavascriptJavascriptInterfaceSafe(bridge: ThNativeBridge) {
-    addJavascriptInterface(bridge, "__THNative")
 }

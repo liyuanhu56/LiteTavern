@@ -62,6 +62,14 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         }
     }
 
+    /** 编辑条目正文与关键词（每行一个），保存后刷新展开列表（激活引擎读同一张表） */
+    fun updateEntry(entryId: Long, content: String, keys: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.cardDao().updateEntryContentAndKeys(entryId, content, keys)
+            if (selectedCardId > 0) entries = db.cardDao().entriesForCard(selectedCardId)
+        }
+    }
+
     /**
      * 导入角色卡：复制到缓存 → 经 [bridge] 调 :core 导入 → 刷新列表。
      * [bridge] 由宿主提供（持有 AIDL 桥），整个过程在 IO 线程。
@@ -91,14 +99,11 @@ class CardsViewModel(private val app: Application) : ViewModel() {
 
     // ---------- M3：酒馆助手宿主支持 ----------
 
-    /** 读某卡全部启用脚本源码（name -> code），供终端页注入 WebView */
+    /** 读某卡全部启用脚本（name -> codePath），供终端页按路径经 URL 拦截流式加载 */
     fun scriptSourcesOf(cardId: Long): List<Pair<String, String>> = runCatching {
         db.cardDao().scriptsForCard(cardId)
             .filter { it.enabled }
-            .mapNotNull { script ->
-                val file = File(app.filesDir, script.codePath)
-                if (file.exists()) script.name to file.readText() else null
-            }
+            .map { script -> script.name to script.codePath }
     }.getOrDefault(emptyList())
 
     /** 该卡最新会话 id；无会话就地开一个（终端脚本需要楼层上下文）。本地快查询，允许阻塞 */

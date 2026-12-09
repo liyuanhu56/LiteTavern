@@ -49,6 +49,9 @@ interface CardDao {
 
     // ---- M3：酒馆助手桥（WebView JavaBridge 线程同步调用） ----
 
+    @Query("UPDATE card_entries SET content = :content, keys = :keys WHERE id = :entryId")
+    fun updateEntryContentAndKeys(entryId: Long, content: String, keys: String)
+
     @Query("SELECT * FROM card_entries WHERE id = :entryId")
     fun entryById(entryId: Long): CardEntryEntity?
 
