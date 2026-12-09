@@ -62,10 +62,10 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         }
     }
 
-    /** 编辑条目正文与关键词（每行一个），保存后刷新展开列表（激活引擎读同一张表） */
-    fun updateEntry(entryId: Long, content: String, keys: String) {
+    /** 三态覆盖：0=跟随全局、1=强制开、2=强制关 */
+    fun overrideEntry(entryId: Long, override: Int) {
         viewModelScope.launch(Dispatchers.IO) {
-            db.cardDao().updateEntryContentAndKeys(entryId, content, keys)
+            db.cardDao().updateEntryOverride(entryId, override)
             if (selectedCardId > 0) entries = db.cardDao().entriesForCard(selectedCardId)
         }
     }

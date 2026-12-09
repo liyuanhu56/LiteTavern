@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -72,6 +73,7 @@ fun CardsScreen(
                     onToggleExpand = { viewModel.select(card.id) },
                     onToggleEntry = { id, enabled -> viewModel.toggleEntry(id, enabled) },
                     onEditEntry = { id, content, keys -> viewModel.updateEntry(id, content, keys) },
+                    onOverrideEntry = { id, override -> viewModel.overrideEntry(id, override) },
                     onStartChat = { onStartChat(card.id) },
                     onOpenHost = { onOpenHost(card.id) },
                 )
@@ -98,6 +100,7 @@ private fun CardItem(
     onToggleExpand: () -> Unit,
     onToggleEntry: (Long, Boolean) -> Unit,
     onEditEntry: (Long, String, String) -> Unit,
+    onOverrideEntry: (Long, Int) -> Unit,
     onStartChat: () -> Unit,
     onOpenHost: () -> Unit,
 ) {
@@ -124,7 +127,12 @@ private fun CardItem(
             // 世界书条目：启停开关 + 点开看正文
             if (expanded) {
                 for (entry in entries.take(200)) {
-                    EntryRow(entry = entry, onToggle = onToggleEntry, onEdit = onEditEntry)
+                    EntryRow(
+                        entry = entry,
+                        onToggle = onToggleEntry,
+                        onEdit = onEditEntry,
+                        onOverride = onOverrideEntry,
+                    )
                 }
                 if (entries.size > 200) {
                     Text(
@@ -144,6 +152,7 @@ private fun EntryRow(
     entry: CardEntryEntity,
     onToggle: (Long, Boolean) -> Unit,
     onEdit: (Long, String, String) -> Unit,
+    onOverride: (Long, Int) -> Unit,
 ) {
     var showContent by remember { mutableStateOf(false) }
     Row(
@@ -171,23 +180,26 @@ private fun EntryRow(
         )
     }
     if (showContent) {
-        EntryDialog(entry = entry, onDismiss = { showContent = false }, onEdit = onEdit)
+        EntryDialog(entry = entry, onDismiss = { showContent = false }, onEdit = onEdit, onOverride = onOverride)
     }
 }
 
-/** 条目编辑弹窗：正文 + 关键词（换行分隔多个），保存即落库（沉底引擎读同一张表） */
+/** 条目编辑弹窗：三态（全局/强制开/强制关）+ 关键词（换行分隔）+ 正文 */
 @Composable
 private fun EntryDialog(
     entry: CardEntryEntity,
     onDismiss: () -> Unit,
     onEdit: (Long, String, String) -> Unit,
+    onOverride: (Long, Int) -> Unit,
 ) {
     var content by remember(entry.id) { mutableStateOf(entry.content) }
     var keys by remember(entry.id) { mutableStateOf(entry.keys) }
+    var override by remember(entry.id) { mutableStateOf(entry.overrideState) }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = {
+                onOverride(entry.id, override)
                 onEdit(entry.id, content, keys)
                 onDismiss()
             }) { Text(text = "保存") }
@@ -208,6 +220,30 @@ private fun EntryDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // 三态覆盖：全局默认（受设置页总开关与开关位）/ 强制开 / 强制关
+                Text(text = "启用状态", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        0 to "全局默认",
+                        1 to "强制开",
+                        2 to "强制关",
+                    ).forEach { (state, label) ->
+                        FilterChip(
+                            selected = override == state,
+                            onClick = { override = state },
+                            label = { Text(text = label) },
+                        )
+                    }
+                }
+                Text(
+                    text = when (override) {
+                        1 -> "无条件进提示词" + if (entry.constant) "（蓝灯常驻前缀）" else "（绿灯按关键词激活）"
+                        2 -> "完全不进提示词"
+                        else -> "跟随全局设置（详情页总开关与条目开关）"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (!entry.constant) {
                     // 绿灯关键词：一行一个，命中任一即激活（大小写不敏感）
                     OutlinedTextField(

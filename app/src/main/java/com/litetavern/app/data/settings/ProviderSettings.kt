@@ -33,6 +33,14 @@ class ProviderSettings(context: Context) {
     /** 正文字号（sp），思考与辅助文字按 0.85 倍跟随 */
     val fontSp = mutableStateOf(prefs.getFloat(KEY_FONT_SP, 16f))
 
+    /** 世界书绿灯关键词激活总开关：关 = 所有绿灯条目一律不进提示词（蓝灯常驻不受影响） */
+    val greenActivationEnabled = mutableStateOf(prefs.getBoolean(KEY_GREEN_ACTIVATION, true))
+
+    fun setGreenActivationEnabled(value: Boolean) {
+        greenActivationEnabled.value = value
+        prefs.edit().putBoolean(KEY_GREEN_ACTIVATION, value).apply()
+    }
+
     fun setFontSp(value: Float) {
         fontSp.value = value
         prefs.edit().putFloat(KEY_FONT_SP, value).apply()
@@ -47,5 +55,6 @@ class ProviderSettings(context: Context) {
         const val KEY_MODEL = "model"
         const val KEY_SYSTEM_PROMPT = "system_prompt"
         const val KEY_FONT_SP = "font_sp"
+        const val KEY_GREEN_ACTIVATION = "green_activation"
     }
 }

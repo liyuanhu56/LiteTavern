@@ -52,6 +52,10 @@ interface CardDao {
     @Query("UPDATE card_entries SET content = :content, keys = :keys WHERE id = :entryId")
     fun updateEntryContentAndKeys(entryId: Long, content: String, keys: String)
 
+    /** 三态覆盖位更新：0=跟随全局、1=强制开、2=强制关 */
+    @Query("UPDATE card_entries SET overrideState = :override WHERE id = :entryId")
+    fun updateEntryOverride(entryId: Long, override: Int)
+
     @Query("SELECT * FROM card_entries WHERE id = :entryId")
     fun entryById(entryId: Long): CardEntryEntity?
 

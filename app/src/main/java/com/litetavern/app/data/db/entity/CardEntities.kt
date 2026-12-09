@@ -51,6 +51,11 @@ data class CardEntryEntity(
     /** 常驻条目不走关键词激活 */
     val constant: Boolean = false,
     val enabled: Boolean = true,
+    /**
+     * 三态覆盖：0=跟随全局默认、1=强制开（蓝灯常驻/绿灯走关键词）、2=强制关（完全不进提示词）。
+     * 「全局默认」由设置页的绿灯总开关决定；强制位优先级高于全局。
+     */
+    val overrideState: Int = 0,
     /** 插入位置，取值语义对齐 ST position */
     val position: Int = 0,
     /** 深度注入深度（position=4 时生效），沉底排序使用 */

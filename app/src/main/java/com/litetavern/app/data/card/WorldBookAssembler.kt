@@ -25,14 +25,14 @@ object WorldBookAssembler {
         val activatedCount: Int,
     )
 
-    /** 组装：[entries] 为整卡条目，[scanText] 为用于关键词匹配的最近上下文 */
-    fun assemble(entries: List<CardEntryEntity>, scanText: String): Result {
-        // 1) 蓝灯常驻进前缀，按 sortKey 稳定排序
+    /** 组装：[entries] 为整卡条目，[scanText] 为用于关键词匹配的最近上下文，[greenGlobalOn] 为绿灯全局开关 */
+    fun assemble(entries: List<CardEntryEntity>, scanText: String, greenGlobalOn: Boolean = true): Result {
+        // 1) 蓝灯常驻进前缀：override=1 或 (override=0 且全局默认开)
         val prefix = entries
-            .filter { it.constant && it.enabled && it.content.isNotBlank() }
+            .filter { it.constant && it.content.isNotBlank() && effectiveOn(it, greenGlobalOn) }
             .sortedBy { it.sortKey }
-        // 2) 绿灯按关键词激活 + 递归连锁
-        val greens = entries.filter { !it.constant && it.enabled && it.content.isNotBlank() }
+        // 2) 绿灯按关键词激活 + 递归连锁（同样受三态裁决）
+        val greens = entries.filter { !it.constant && it.content.isNotBlank() && effectiveOn(it, greenGlobalOn) }
         val activated = LinkedHashMap<Long, CardEntryEntity>()
         var pool = scanText
         var addedChars = 0
@@ -57,6 +57,13 @@ object WorldBookAssembler {
             tailText = tail.joinToString("\n\n") { it.content },
             activatedCount = activated.size,
         )
+    }
+
+    /** 三态有效开关：1=强制开、2=强制关、0=全局默认（enabled 位作为兼容旧数据的默认值兜底） */
+    private fun effectiveOn(entry: CardEntryEntity, greenGlobalOn: Boolean): Boolean = when (entry.overrideState) {
+        1 -> true
+        2 -> false
+        else -> greenGlobalOn && entry.enabled
     }
 
     /** 关键词命中：任一关键词（换行分隔）大小写不敏感包含于扫描文本 */
