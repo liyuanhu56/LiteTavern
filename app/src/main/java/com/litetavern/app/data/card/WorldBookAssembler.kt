@@ -25,14 +25,18 @@ object WorldBookAssembler {
         val activatedCount: Int,
     )
 
-    /** 组装：[entries] 为整卡条目，[scanText] 为用于关键词匹配的最近上下文，[greenGlobalOn] 为绿灯全局开关 */
+    /** 组装：[entries] 为整卡条目，[scanText] 为用于关键词匹配的最近上下文，[greenGlobalOn] 为关键词通道总开关 */
     fun assemble(entries: List<CardEntryEntity>, scanText: String, greenGlobalOn: Boolean = true): Result {
-        // 1) 蓝灯常驻进前缀：override=1 或 (override=0 且全局默认开)
+        // 1) 「开」模式条目无条件进前缀（蓝灯默认即开）
         val prefix = entries
-            .filter { it.constant && it.content.isNotBlank() && effectiveOn(it, greenGlobalOn) }
+            .filter { it.content.isNotBlank() && modeOf(it) == Mode.ALWAYS }
             .sortedBy { it.sortKey }
-        // 2) 绿灯按关键词激活 + 递归连锁（同样受三态裁决）
-        val greens = entries.filter { !it.constant && it.content.isNotBlank() && effectiveOn(it, greenGlobalOn) }
+        // 2) 「关键词」模式条目按命中激活 + 递归连锁（受总开关约束）
+        val greens = if (greenGlobalOn) {
+            entries.filter { it.content.isNotBlank() && modeOf(it) == Mode.KEYWORD }
+        } else {
+            emptyList()
+        }
         val activated = LinkedHashMap<Long, CardEntryEntity>()
         var pool = scanText
         var addedChars = 0
@@ -59,11 +63,22 @@ object WorldBookAssembler {
         )
     }
 
-    /** 三态有效开关：1=强制开、2=强制关、0=全局默认（enabled 位作为兼容旧数据的默认值兜底） */
-    private fun effectiveOn(entry: CardEntryEntity, greenGlobalOn: Boolean): Boolean = when (entry.overrideState) {
-        1 -> true
-        2 -> false
-        else -> greenGlobalOn && entry.enabled
+    /** 条目生效模式 */
+    private enum class Mode { ALWAYS, KEYWORD, OFF }
+
+    /**
+     * 解析生效模式：显式三态优先；0=自动按灯色推导（蓝灯常驻=开，绿灯=关键词）。
+     * 兼容旧数据：enabled=false 且未显式设置时视为关。
+     */
+    private fun modeOf(entry: CardEntryEntity): Mode = when (entry.overrideState) {
+        1 -> Mode.ALWAYS
+        2 -> Mode.KEYWORD
+        3 -> Mode.OFF
+        else -> when {
+            !entry.enabled -> Mode.OFF
+            entry.constant -> Mode.ALWAYS
+            else -> Mode.KEYWORD
+        }
     }
 
     /** 关键词命中：任一关键词（换行分隔）大小写不敏感包含于扫描文本 */

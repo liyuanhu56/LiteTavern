@@ -71,7 +71,6 @@ fun CardsScreen(
                     expanded = viewModel.selectedCardId == card.id,
                     entries = viewModel.entries,
                     onToggleExpand = { viewModel.select(card.id) },
-                    onToggleEntry = { id, enabled -> viewModel.toggleEntry(id, enabled) },
                     onEditEntry = { id, content, keys -> viewModel.updateEntry(id, content, keys) },
                     onOverrideEntry = { id, override -> viewModel.overrideEntry(id, override) },
                     onStartChat = { onStartChat(card.id) },
@@ -98,7 +97,6 @@ private fun CardItem(
     expanded: Boolean,
     entries: List<CardEntryEntity>,
     onToggleExpand: () -> Unit,
-    onToggleEntry: (Long, Boolean) -> Unit,
     onEditEntry: (Long, String, String) -> Unit,
     onOverrideEntry: (Long, Int) -> Unit,
     onStartChat: () -> Unit,
@@ -129,7 +127,6 @@ private fun CardItem(
                 for (entry in entries.take(200)) {
                     EntryRow(
                         entry = entry,
-                        onToggle = onToggleEntry,
                         onEdit = onEditEntry,
                         onOverride = onOverrideEntry,
                     )
@@ -147,10 +144,19 @@ private fun CardItem(
 }
 
 /** 条目行：灯色标记 + 名称 + 启停开关；点击弹出正文 */
+/** 列表徽章文案：把三态（含自动推导）折成开/关键词/关 */
+private fun CardEntryEntity.modeLabel(): String = when {
+    overrideState == 1 -> "开"
+    overrideState == 2 -> "关键词"
+    overrideState == 3 -> "关"
+    !enabled -> "关"
+    constant -> "开"
+    else -> "关键词"
+}
+
 @Composable
 private fun EntryRow(
     entry: CardEntryEntity,
-    onToggle: (Long, Boolean) -> Unit,
     onEdit: (Long, String, String) -> Unit,
     onOverride: (Long, Int) -> Unit,
 ) {
@@ -174,9 +180,16 @@ private fun EntryRow(
                 .weight(1f)
                 .clickable { showContent = true },
         )
-        Switch(
-            checked = entry.enabled,
-            onCheckedChange = { checked -> onToggle(entry.id, checked) },
+        // 状态徽章：三态显示（点条目进详情切换，避免两态开关歧义）
+        Text(
+            text = entry.modeLabel(),
+            style = MaterialTheme.typography.labelMedium,
+            color = when (entry.modeLabel()) {
+                "关" -> MaterialTheme.colorScheme.onSurfaceVariant
+                "开" -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.tertiary
+            },
+            modifier = Modifier.clickable { showContent = true },
         )
     }
     if (showContent) {
@@ -194,7 +207,17 @@ private fun EntryDialog(
 ) {
     var content by remember(entry.id) { mutableStateOf(entry.content) }
     var keys by remember(entry.id) { mutableStateOf(entry.keys) }
-    var override by remember(entry.id) { mutableStateOf(entry.overrideState) }
+    // 0=自动（旧数据）：按灯色推导展示，蓝灯=开、绿灯=关键词
+    var override by remember(entry.id) {
+        mutableStateOf(
+            when {
+                entry.overrideState in 1..3 -> entry.overrideState
+                !entry.enabled -> 3
+                entry.constant -> 1
+                else -> 2
+            }
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -220,13 +243,13 @@ private fun EntryDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // 三态覆盖：全局默认（受设置页总开关与开关位）/ 强制开 / 强制关
-                Text(text = "启用状态", style = MaterialTheme.typography.labelMedium)
+                // 三态：开（无条件注入）/ 关键词（命中才注入）/ 关（不发）
+                Text(text = "生效方式", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        0 to "全局默认",
-                        1 to "强制开",
-                        2 to "强制关",
+                        1 to "开",
+                        2 to "关键词",
+                        3 to "关",
                     ).forEach { (state, label) ->
                         FilterChip(
                             selected = override == state,
@@ -237,31 +260,24 @@ private fun EntryDialog(
                 }
                 Text(
                     text = when (override) {
-                        1 -> "无条件进提示词" + if (entry.constant) "（蓝灯常驻前缀）" else "（绿灯按关键词激活）"
-                        2 -> "完全不进提示词"
-                        else -> "跟随全局设置（详情页总开关与条目开关）"
+                        1 -> "无条件注入提示词（进固定前缀，缓存稳定）"
+                        2 -> "命中关键词才注入（沉到提示词尾段）"
+                        else -> "完全不进提示词"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (!entry.constant) {
-                    // 绿灯关键词：一行一个，命中任一即激活（大小写不敏感）
-                    OutlinedTextField(
-                        value = keys,
-                        onValueChange = { keys = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(text = "关键词（每行一个）") },
-                        textStyle = MaterialTheme.typography.bodySmall,
-                        minLines = 1,
-                        maxLines = 4,
-                    )
-                } else {
-                    Text(
-                        text = "常驻条目：无条件进前缀，不走关键词",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                // 关键词：任何条目都可编辑（「关键词」模式靠它触发）
+                OutlinedTextField(
+                    value = keys,
+                    onValueChange = { keys = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(text = "关键词（每行一个）") },
+                    placeholder = { Text(text = "留空则永不激活") },
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    minLines = 1,
+                    maxLines = 4,
+                )
                 OutlinedTextField(
                     value = content,
                     onValueChange = { content = it },
