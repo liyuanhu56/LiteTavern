@@ -265,6 +265,39 @@
 
   log('宿主 shim 就绪：12 个 TavernHelper API 已挂载', 'ok');
 
+  // ---------- API 调用追踪：确认脚本到底在调什么（每 5 秒汇总一次，避免刷屏） ----------
+  var callStats = {};
+  (function wrapApis() {
+    var names = ['getVariables','insertOrAssignVariables','replaceVariables','deleteVariable',
+      'getChatMessages','setChatMessages','createChatMessages','getCurrentMessageId',
+      'getWorldbook','updateWorldbookWith','getWorldbookNames','getCharWorldbookNames',
+      'getLorebookEntries','setLorebookEntries','substitudeMacros','saveSettings','loadSettings',
+      'generate','generateRaw','triggerSlash','builtin','getScriptButtons',
+      'eventOn','eventOnce','eventEmit','eventOff','eventMakeLast'];
+    names.forEach(function (n) {
+      var orig = window[n];
+      if (typeof orig !== 'function') return;
+      window[n] = function () {
+        callStats[n] = (callStats[n] || 0) + 1;
+        try {
+          return orig.apply(this, arguments);
+        } catch (e) {
+          log('API ' + n + '() 抛错: ' + e.message, 'err');
+          throw e;
+        }
+      };
+    });
+    var lastReport = '';
+    setInterval(function () {
+      var keys = Object.keys(callStats).sort();
+      if (!keys.length) return;
+      var line = keys.map(function (k) { return k + '×' + callStats[k]; }).join(' · ');
+      if (line === lastReport) return;
+      lastReport = line;
+      log('API 调用: ' + line, 'dim');
+    }, 5000);
+  })();
+
   // ---------- 加载卡内脚本（等待宿主注入 __LTScripts 元数据，内容经 /card_scripts/ 拦截流式供给） ----------
   var waited = 0;
   (function waitScripts() {
@@ -276,6 +309,7 @@
     scripts = scripts || [];
     scripts.forEach(function (s, i) {
       var tag = document.createElement('script');
+      tag.onerror = function () { log('脚本加载失败[ ' + s.name + ' ]：' + s.url, 'err'); };
       tag.src = s.url;  // 内容由宿主 shouldInterceptRequest 从 filesDir 流式供给
       log('加载脚本[' + i + '] ' + s.name);
       document.head.appendChild(tag);

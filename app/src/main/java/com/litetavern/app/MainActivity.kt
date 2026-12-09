@@ -161,7 +161,11 @@ class MainActivity : ComponentActivity() {
                             onStartChat = { cardId ->
                                 chatViewModel.startChatWithCard(cardId) { currentScreen.value = AppScreen.CHAT }
                             },
-                            onOpenHost = { cardId -> hostCardId.value = cardId },
+                            // 终端与聊天共用该卡会话：打开终端时把聊天页也切到同一张卡
+                            onOpenHost = { cardId ->
+                                hostCardId.value = cardId
+                                chatViewModel.startChatWithCard(cardId)
+                            },
                             onImportScript = { cardId ->
                                 pendingScriptCardId = cardId
                                 scriptPicker.launch(arrayOf("application/json", "text/plain", "*/*"))

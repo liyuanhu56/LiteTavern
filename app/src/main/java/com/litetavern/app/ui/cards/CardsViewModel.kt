@@ -233,14 +233,17 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         }
     }.getOrDefault(emptyList())
 
-    /** 该卡最新会话 id；无会话就地开一个（终端脚本需要楼层上下文）。本地快查询，允许阻塞 */
+    /**
+     * 该卡自己的会话 id（与聊天页共用同一条，不另起「终端会话」）。
+     * 无会话就地开一个：终端脚本的楼层读写都落在这条会话里，聊天页立即可见。
+     */
     fun chatIdForCard(cardId: Long): Long = kotlinx.coroutines.runBlocking {
         val existing = db.chatDao().chatByCard(cardId)
         if (existing != null) return@runBlocking existing.id
         db.chatDao().insertChat(
             com.litetavern.app.data.db.entity.ChatEntity(
                 cardId = cardId,
-                title = "终端会话",
+                title = "会话",
                 createdAt = System.currentTimeMillis(),
                 updatedAt = System.currentTimeMillis(),
             )
