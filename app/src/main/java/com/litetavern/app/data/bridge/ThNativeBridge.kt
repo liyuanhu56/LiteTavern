@@ -97,9 +97,10 @@ class ThNativeBridge(
         val list = gson.fromJson(json, Array<MsgPatch>::class.java) ?: return@runCatching err("参数解析失败")
         var hit = 0
         for (patch in list) {
-            val row = db.chatDao().messageById(patch.messageId) ?: continue
+            val targetId = patch.messageId ?: continue
+            val row = db.chatDao().messageById(targetId) ?: continue
             if (row.chatId != chatId) continue
-            db.chatDao().updateMessageContent(patch.messageId, patch.content ?: continue)
+            db.chatDao().updateMessageContent(targetId, patch.content ?: continue)
             hit++
         }
         OK
@@ -180,7 +181,7 @@ class ThNativeBridge(
     /** substitudeMacros：{{user}}/{{char}} + JS 侧注册宏由 shim 先行处理，这里兜底替换用户/角色名 */
     @JavascriptInterface
     fun substitudeMacros(text: String): String {
-        val card = db.cardDao().cardByIdSync(cardId) ?: return text
+        val card = db.cardDao().cardById(cardId) ?: return text
         return text.replace("{{user}}", "User").replace("{{char}}", card.name)
     }
 

@@ -61,7 +61,7 @@ object VariablesStore {
                 node = next
             }
         }
-        (node as? JsonObject).add(parts.last(), deepCopy(value))
+        (node as? JsonObject)?.add(parts.last(), deepCopy(value))
         return root
     }
 

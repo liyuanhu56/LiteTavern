@@ -70,7 +70,8 @@ fun ThHostWebView(
                     }
                 }
                 addJavascriptJavascriptInterfaceSafe(bridge)
-                loadUrl(WebViewAssetLoader.AssetsContract.assetsUriBuilder().appendPath("th_host.html").build().toString())
+                // WebViewAssetLoader 默认域：https://appassets.androidplatform.net/assets/
+                loadUrl("https://appassets.androidplatform.net/assets/th_host.html")
             }
         },
     )
