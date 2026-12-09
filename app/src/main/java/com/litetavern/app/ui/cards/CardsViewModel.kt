@@ -89,6 +89,31 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         file.absolutePath
     }.getOrNull()
 
+    // ---------- M3：酒馆助手宿主支持 ----------
+
+    /** 读某卡全部启用脚本源码（name -> code），供终端页注入 WebView */
+    fun scriptSourcesOf(cardId: Long): List<Pair<String, String>> = runCatching {
+        db.cardDao().scriptsForCard(cardId)
+            .filter { it.enabled }
+            .mapNotNull { script ->
+                val file = File(app.filesDir, script.codePath)
+                if (file.exists()) script.name to file.readText() else null
+            }
+    }.getOrDefault(emptyList())
+
+    /** 该卡最新会话 id；无会话就地开一个（终端脚本需要楼层上下文）。本地快查询，允许阻塞 */
+    fun chatIdForCard(cardId: Long): Long = kotlinx.coroutines.runBlocking {
+        val existing = db.chatDao().chatByCard(cardId)
+        if (existing != null) return@runBlocking existing.id
+        db.chatDao().insertChat(
+            com.litetavern.app.data.db.entity.ChatEntity(
+                cardId = cardId,
+                title = "终端会话",
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
 }
 
 /** Compose 工厂 */

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; height: 100%; background: #111318; color: #e6e6e6; font: 13px/1.5 system-ui, sans-serif; }
+  #console { padding: 8px 10px; overflow-y: auto; box-sizing: border-box; height: 100%; }
+  .line { padding: 2px 0; word-break: break-all; white-space: pre-wrap; }
+  .ok { color: #7dd87d; } .err { color: #ff7b72; } .dim { color: #8b949e; }
+  #app { display: none; height: 100%; }
+</style>
+</head>
+<body>
+<div id="console"></div>
+<div id="app"></div>
+<script>
+"use strict";
+// ============================================================
+// LiteTavern 酒馆助手兼容宿主 shim（clean-room 语义复刻）
+// - 事件总线：eventOn/Once/Emit/Off/MakeLast（tavern_events 常量名）
+// - 变量：getVariables/insertOrAssign/replace/delete（深合并，数组整体替换）
+// - 消息：getChatMessages/setChatMessages/createChatMessages/getCurrentMessageId
+// - 世界书：getWorldbook/updateWorldbookWith
+// - 其余占位 API 走 __THNative 兜底
+// ============================================================
+(function () {
+  var log = function (msg, cls) {
+    var el = document.createElement('div');
+    el.className = 'line ' + (cls || 'dim');
+    el.textContent = msg;
+    var box = document.getElementById('console');
+    box.appendChild(el);
+    box.scrollTop = box.scrollHeight;
+  };
+  window.__LTLog = log;
+
+  // ---------- 事件总线 ----------
+  var listeners = {};   // event -> [{fn, once, last}]
+  function on(type, fn, opts) {
+    (listeners[type] = listeners[type] || []).push(Object.assign({ fn: fn, once: false, last: false }, opts || {}));
+    return function () { off(type, fn); };
+  }
+  function off(type, fn) {
+    var arr = listeners[type]; if (!arr) return;
+    listeners[type] = arr.filter(function (l) { return l.fn !== fn; });
+  }
+  function emit(type) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    var arr = (listeners[type] || []).slice();
+    // 普通 listener 先行，makeLast 注册的最后执行
+    var normal = arr.filter(function (l) { return !l.last; });
+    var last = arr.filter(function (l) { return l.last; });
+    normal.concat(last).forEach(function (l) {
+      try { l.fn.apply(null, args); } catch (e) { log('事件 ' + type + ' 回调异常: ' + e.message, 'err'); }
+      if (l.once) off(type, l.fn);
+    });
+  }
+  window.eventOn = function (t, f) { return on(t, f); };
+  window.eventOnce = function (t, f) { return on(t, f, { once: true }); };
+  window.eventOff = function (t, f) { off(t, f); };
+  window.eventMakeLast = function (t, f) { return on(t, f, { once: false, last: true }); };
+  window.eventEmit = function (t) { emit.apply(null, arguments); };
+
+  // tavern_events 常量（对齐 ST event_types 名）
+  window.tavern_events = {
+    GENERATION_STARTED: 'generation_started',
+    GENERATION_STOPPED: 'generation_stopped',
+    MESSAGE_SENT: 'message_sent',
+    MESSAGE_RECEIVED: 'message_received',
+    CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
+    CHAT_CHANGED: 'chat_id_changed',
+    CHAT_COMPLETION_SETTINGS_READY: 'chat_completion_settings_ready',
+    WORLDINFO_UPDATED: 'world_info_updated',
+  };
+
+  // ---------- 变量（桥线程同步返回，此处直接包装） ----------
+  var N = window.__THNative;
+  function tryParse(json, def) {
+    try { return JSON.parse(json); } catch (e) { return def; }
+  }
+  window.getVariables = function (option) {
+    option = option || {};
+    if (option.type === 'global' || option.type === 'character' || option.type === 'preset') {
+      return {};  // M3 仅 chat 级落库
+    }
+    return tryParse(N.getVariables(), {});
+  };
+  window.insertOrAssignVariables = function (variables, option) {
+    var res = tryParse(N.insertOrAssignVariables(JSON.stringify(variables || {})), {});
+    if (res.error) { log('insertOrAssign 失败: ' + res.error, 'err'); return {}; }
+    emit('variables_changed');
+    return window.getVariables(option);
+  };
+  window.replaceVariables = function (variables, option) {
+    var res = tryParse(N.replaceVariables(JSON.stringify(variables || {})), {});
+    if (res.error) { log('replace 失败: ' + res.error, 'err'); return; }
+    emit('variables_changed');
+  };
+  window.deleteVariable = function (variable_path, option) {
+    var res = tryParse(N.deleteVariable(variable_path), {});
+    var ok = res && res.ok === true;
+    var vars = window.getVariables(option);
+    // _.unset 语义：路径不存在也不报错，返回是否删了
+    return { variables: vars, delete_occurred: ok && vars !== undefined };
+  };
+
+  // ---------- 消息 ----------
+  window.getChatMessages = function (range, opts) {
+    var rows = tryParse(N.getChatMessages(), []);
+    // range: 'all' | number | 'a-b'（负数从尾数）
+    var n = rows.length;
+    var start = 0, end = n;
+    if (typeof range === 'string' && /^\d+$/.test(range)) range = parseInt(range, 10);
+    if (typeof range === 'string' && /^-?\d+-?-?\d*$/.test(range)) {
+      var m = range.split('-').map(Number);
+      start = m[0] < 0 ? n + m[0] : m[0];
+      end = m[1] !== undefined && !isNaN(m[1]) ? (m[1] < 0 ? n + m[1] + 1 : m[1] + 1) : start + 1;
+      if (start > end) { var t = start; start = end; end = t; }
+    } else if (typeof range === 'number') {
+      start = range < 0 ? n + range : range;
+      end = start + 1;
+    }
+    start = Math.max(0, Math.min(start, n));
+    end = Math.max(start, Math.min(end, n));
+    rows = rows.slice(start, end);
+    if (opts && opts.role && opts.role !== 'all') {
+      rows = rows.filter(function (r) { return r.role === opts.role; });
+    }
+    return rows.map(function (r) {
+      return {
+        message_id: r.messageId,
+        name: r.is_user ? 'User' : 'Char',
+        role: r.role,
+        is_hidden: false,
+        is_user: r.is_user,
+        message: r.content,
+        reasoning: r.reasoning,
+        extra: {},
+      };
+    });
+  };
+  window.setChatMessages = function (messages) {
+    var res = tryParse(N.setChatMessages(JSON.stringify(messages.map(function (m) {
+      return { messageId: m.message_id, content: m.message };
+    }))), {});
+    if (res.error) log('setChatMessages 失败: ' + res.error, 'err');
+  };
+  window.createChatMessages = function (messages) {
+    var ids = tryParse(N.createChatMessages(JSON.stringify(messages.map(function (m) {
+      return { role: m.role, content: m.message, is_hidden: m.is_hidden };
+    }))), []);
+    var n = ids.length;
+    // 消息插入事件（对齐 ST：user->MESSAGE_SENT, assistant->MESSAGE_RECEIVED）
+    messages.forEach(function (m, i) {
+      emit(m.role === 'user' ? 'message_sent' : 'message_received', (n - messages.length + i));
+    });
+    return ids;
+  };
+  window.getCurrentMessageId = function () {
+    var id = N.getCurrentMessageId();
+    return id;
+  };
+
+  // ---------- 世界书 ----------
+  window.getWorldbook = function (name) {
+    var rows = tryParse(N.getWorldbook(), []);
+    return rows.map(function (e) {
+      return {
+        uid: e.uid,
+        comment: e.comment,
+        content: e.content,
+        key: (e.keys || '').split('\n').filter(Boolean),
+        keysecondary: (e.secondary_keys || '').split('\n').filter(Boolean),
+        constant: !!e.constant,
+        disable: !!e.disable,
+        position: e.position,
+        depth: e.depth,
+        order: e.order,
+      };
+    });
+  };
+  window.updateWorldbookWith = function (entries) {
+    var res = tryParse(N.updateWorldbookWith(JSON.stringify(entries)), {});
+    if (res.error) log('updateWorldbook 失败: ' + res.error, 'err');
+    emit('world_info_updated');
+  };
+
+  // ---------- 宏 / 设置 / 占位 ----------
+  window.substitudeMacros = function (text) { return N.substitudeMacros(text); };
+  window.saveSettings = function (settings) { N.saveSettings(JSON.stringify(settings)); };
+  window.loadSettings = function (def) { return tryParse(N.loadSettings(JSON.stringify(def || {})), def || {}); };
+  window.getScriptButtons = function () { return []; };
+  ['generate', 'generateRaw', 'triggerSlash'].forEach(function (api) {
+    window[api] = function () {
+      var res = tryParse(N.generateStub(api), {});
+      log(api + '() 未接入（M3 占位）', 'err');
+      return Promise.resolve('');
+    };
+  });
+  window.builtin = function (command) {
+    log('/' + command + ' 未接入（M3 占位）', 'err');
+    return '';
+  };
+
+  // ---------- 消息事件转发（宿主 notifyMessageInserted → 楼层感知） ----------
+  window.__LTNotify = function (json) {
+    try { JSON.parse(json); } catch (e) { return; }
+    var msg = JSON.parse(json);
+    emit(msg.type, msg.data);
+  };
+
+  log('宿主 shim 就绪：' + Object.keys(window).filter(function (k) {
+    return ['getVariables','insertOrAssignVariables','replaceVariables','deleteVariable','getChatMessages','setChatMessages','createChatMessages','getCurrentMessageId','getWorldbook','updateWorldbookWith','substitudeMacros','eventOn'].indexOf(k) >= 0;
+  }).length + ' 个 TavernHelper API 已挂载', 'ok');
+
+  // ---------- 加载卡内脚本 ----------
+  var scripts = (window.__LTScripts) || [];
+  scripts.forEach(function (s, i) {
+    var tag = document.createElement('script');
+    tag.textContent = s.code;
+    log('加载脚本[' + i + '] ' + s.name + '（' + (s.code.length / 1024).toFixed(1) + 'KB）');
+    document.head.appendChild(tag);
+    s.code = null;
+  });
+  log('共 ' + scripts.length + ' 个脚本加载完成', 'ok');
+})();
+</script>
+</body>
+</html>

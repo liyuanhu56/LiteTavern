@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -98,6 +99,7 @@ fun ChatScreen(viewModel: ChatViewModel, fontSp: Float) {
                 input.value = ""
             },
             onStop = { viewModel.stop() },
+            onContinue = { viewModel.continueLast() },
         )
     }
 }
@@ -190,6 +192,7 @@ private fun InputRow(
     streaming: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onContinue: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -210,6 +213,10 @@ private fun InputRow(
                 Text(text = "停止")
             }
         } else {
+            // 续写：回放上一轮快照前缀，缓存命中不打折（5.8）
+            TextButton(onClick = onContinue) {
+                Text(text = "续写")
+            }
             Button(onClick = onSend, enabled = input.value.isNotBlank()) {
                 Text(text = "发送")
             }

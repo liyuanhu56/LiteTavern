@@ -38,7 +38,7 @@ import com.litetavern.app.data.db.entity.PresetEntryEntity
         PresetEntity::class,
         PresetEntryEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -63,6 +63,9 @@ abstract class AppDatabase : RoomDatabase() {
             )
                 // M2 阶段结构演进允许破坏式迁移：聊天数据尚为测试数据，卡片可重导
                 .fallbackToDestructiveMigration()
+                // M3：终端入口在主线程做少量按 id 同步查询（毫秒级），
+                // 大卡导入与批处理全部在 :core 进程后台执行，不受此开关影响
+                .allowMainThreadQueries()
                 .build().also { instance = it }
         }
     }

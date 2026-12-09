@@ -37,6 +37,7 @@ import com.litetavern.app.ui.cards.CardsViewModelFactory
 import com.litetavern.app.ui.chat.ChatScreen
 import com.litetavern.app.ui.chat.ChatViewModel
 import com.litetavern.app.ui.chat.ChatViewModelFactory
+import com.litetavern.app.ui.host.HostTerminalScreen
 import com.litetavern.app.ui.settings.SettingsScreen
 import com.litetavern.app.ui.theme.LiteTavernTheme
 
@@ -67,6 +68,9 @@ class MainActivity : ComponentActivity() {
 
     /** 当前底部导航页 */
     private val currentScreen = mutableStateOf(AppScreen.CHAT)
+
+    /** M3：终端模式打开的卡 id，非空时整页切 WebView 宿主 */
+    private val hostCardId = mutableStateOf<Long?>(null)
 
     /** 导入状态由 CardsViewModel 持有；这里只负责文件选择与桥接 */
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -128,17 +132,28 @@ class MainActivity : ComponentActivity() {
                     .padding(padding)
                     .fillMaxSize(),
             ) {
-                when (current) {
-                    AppScreen.HOME -> HomeScreen()
-                    AppScreen.CHAT -> ChatScreen(chatViewModel, providerSettings.fontSp.value)
-                    AppScreen.CARDS -> CardsScreen(
-                        viewModel = cardsViewModel,
-                        onPickImport = { filePicker.launch(arrayOf("image/png", "image/jpeg")) },
-                        onStartChat = { cardId ->
-                            chatViewModel.startChatWithCard(cardId) { currentScreen.value = AppScreen.CHAT }
-                        },
+                val hostCard = hostCardId.value
+                if (hostCard != null) {
+                    HostTerminalScreen(
+                        cardId = hostCard,
+                        chatId = cardsViewModel.chatIdForCard(hostCard),
+                        scriptSources = cardsViewModel.scriptSourcesOf(hostCard),
+                        onBack = { hostCardId.value = null },
                     )
-                    AppScreen.SETTINGS -> SettingsScreen(providerSettings)
+                } else {
+                    when (current) {
+                        AppScreen.HOME -> HomeScreen()
+                        AppScreen.CHAT -> ChatScreen(chatViewModel, providerSettings.fontSp.value)
+                        AppScreen.CARDS -> CardsScreen(
+                            viewModel = cardsViewModel,
+                            onPickImport = { filePicker.launch(arrayOf("image/png", "image/jpeg")) },
+                            onStartChat = { cardId ->
+                                chatViewModel.startChatWithCard(cardId) { currentScreen.value = AppScreen.CHAT }
+                            },
+                            onOpenHost = { cardId -> hostCardId.value = cardId },
+                        )
+                        AppScreen.SETTINGS -> SettingsScreen(providerSettings)
+                    }
                 }
             }
         }

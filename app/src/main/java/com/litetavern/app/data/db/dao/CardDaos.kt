@@ -46,4 +46,12 @@ interface CardDao {
 
     @Query("SELECT * FROM card_scripts WHERE cardId = :cardId ORDER BY sortKey")
     fun scriptsForCard(cardId: Long): List<CardScriptEntity>
+
+    // ---- M3：酒馆助手桥（WebView JavaBridge 线程同步调用） ----
+
+    @Query("SELECT * FROM card_entries WHERE id = :entryId")
+    fun entryById(entryId: Long): CardEntryEntity?
+
+    @Query("UPDATE card_entries SET content = :content, enabled = :enabled WHERE id = :entryId")
+    fun updateEntryContentAndEnabled(entryId: Long, content: String, enabled: Boolean)
 }

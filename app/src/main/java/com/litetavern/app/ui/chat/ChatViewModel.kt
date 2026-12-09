@@ -202,7 +202,7 @@ class ChatViewModel(
             val finalReason = (reasonBuf + thinkPart).trim()
             if (finalBody.isNotEmpty() || finalReason.isNotEmpty()) {
                 withContext(NonCancellable + Dispatchers.IO) {
-                    db.chatDao().insertMessage(
+                    val messageId = db.chatDao().insertMessage(
                         MessageEntity(
                             chatId = chatId,
                             role = "assistant",
@@ -213,9 +213,110 @@ class ChatViewModel(
                             createdAt = System.currentTimeMillis(),
                         )
                     )
+                    // 5.8 续写缓存保护：落本轮提示词快照，续写时字节级回放
+                    db.chatDao().updatePromptTail(messageId, wireToJson(wire))
                 }
             }
             uiState = uiState.copy(streaming = false, streamingBody = "", streamingReasoning = "")
+        }
+    }
+
+    /**
+     * 续写：从上一轮 assistant 快照回放提示词前缀（不重跑世界书/注入），
+     * 末尾拼半截 assistant 内容，生成结果追加回同一条消息。
+     * 前缀字节与上轮完全一致，缓存命中不打折。
+     */
+    fun continueLast() {
+        if (uiState.streaming) return
+        if (!settings.isConfigured()) {
+            uiState = uiState.copy(error = "请先到「设置」填写 API 地址、密钥与模型")
+            return
+        }
+        streamJob = viewModelScope.launch {
+            val snapshot = withContext(Dispatchers.IO) {
+                val rows = db.chatDao().messagesOnce(chatId)
+                rows.lastOrNull { it.role == "assistant" && it.promptTail.isNotBlank() }
+            }
+            if (snapshot == null) {
+                uiState = uiState.copy(error = "没有可续写的消息")
+                return@launch
+            }
+            // 快照回放：纯前缀 + 半截 assistant（截断到一半，留续写空间）
+            val prefix = jsonToWire(snapshot.promptTail).toMutableList()
+            prefix.add(MessageWire("assistant", snapshot.content.substring(0, snapshot.content.length / 2)))
+            uiState = uiState.copy(streaming = true, streamingBody = "", streamingReasoning = "", error = null)
+            var bodyBuf = ""
+            var reasonBuf = ""
+            var finishReason = ""
+            var usageJson = ""
+            try {
+                val request = ChatRequest(
+                    baseUrl = settings.baseUrl,
+                    apiKey = settings.apiKey,
+                    model = settings.model,
+                    messages = prefix,
+                )
+                client.stream(request).collect { event ->
+                    when (event) {
+                        is LlmEvent.ReasoningDelta -> reasonBuf += event.text
+                        is LlmEvent.BodyDelta -> bodyBuf += event.text
+                        is LlmEvent.Finished -> {
+                            finishReason = event.finishReason
+                            usageJson = event.usageJson
+                        }
+                        is LlmEvent.Failed -> throw IllegalStateException(event.message)
+                    }
+                    publishSplit(bodyBuf, reasonBuf)
+                }
+            } catch (e: CancellationException) {
+                finishReason = "aborted"
+            } catch (e: Exception) {
+                finishReason = "error"
+                uiState = uiState.copy(error = e.message ?: "续写失败")
+            }
+            // 续写结果拼回原消息：正文取快照前半 + 续写正文
+            val (thinkPart, realBody) = if (bodyBuf.startsWith(THINK_OPEN)) splitThink(bodyBuf) else "" to bodyBuf
+            val mergedBody = (snapshot.content.substring(0, snapshot.content.length / 2) + realBody.trim()).trim()
+            val mergedReason = (snapshot.reasoning + "\n" + reasonBuf + thinkPart).trim()
+            withContext(NonCancellable + Dispatchers.IO) {
+                if (mergedBody.isNotEmpty()) {
+                    db.chatDao().updateMessageContent(snapshot.id, mergedBody)
+                }
+                // 续写用量并入（简化：覆盖写入最新 usage）
+                if (usageJson.isNotBlank()) {
+                    db.chatDao().updateUsageJson(snapshot.id, usageJson)
+                }
+            }
+            uiState = uiState.copy(streaming = false, streamingBody = "", streamingReasoning = "")
+            _rescan()
+        }
+    }
+
+    /** 续写后手动重拉消息流（Room Flow 会自动推，此处兜底刷新用量行） */
+    private suspend fun _rescan() {
+        // observeMessages 的 Flow 落库即推；无需额外动作，占位保持结构清晰
+    }
+
+    /** 提示词快照序列化：[{role, content}] */
+    private fun wireToJson(wire: List<MessageWire>): String {
+        val arr = org.json.JSONArray()
+        for (m in wire) {
+            val o = JSONObject()
+            o.put("role", m.role)
+            o.put("content", m.content)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    /** 快照反序列化 */
+    private fun jsonToWire(json: String): List<MessageWire> {
+        val arr = org.json.JSONArray(json)
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(MessageWire(o.getString("role"), o.getString("content")))
+            }
         }
     }
 

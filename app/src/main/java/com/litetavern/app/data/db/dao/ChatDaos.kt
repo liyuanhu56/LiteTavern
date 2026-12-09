@@ -33,6 +33,27 @@ interface ChatDao {
 
     @Query("SELECT * FROM messages WHERE chatId = :chatId ORDER BY createdAt")
     suspend fun messagesOnce(chatId: Long): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId ORDER BY createdAt DESC LIMIT 1")
+    fun lastMessage(chatId: Long): MessageEntity?
+
+    @Query("SELECT * FROM messages WHERE id = :id")
+    fun messageById(id: Long): MessageEntity?
+
+    @Query("UPDATE messages SET content = :content WHERE id = :id")
+    fun updateMessageContent(id: Long, content: String)
+
+    @Query("UPDATE messages SET promptTail = :tail WHERE id = :id")
+    fun updatePromptTail(id: Long, tail: String)
+
+    @Query("UPDATE messages SET usageJson = :usage WHERE id = :id")
+    fun updateUsageJson(id: Long, usage: String)
+
+    @Insert
+    fun insertMessageSync(message: MessageEntity): Long
+
+    @Query("SELECT COUNT(*) FROM messages WHERE chatId = :chatId")
+    fun countMessages(chatId: Long): Int
 }
 
 /** 会话级 MVU 变量读写。 */

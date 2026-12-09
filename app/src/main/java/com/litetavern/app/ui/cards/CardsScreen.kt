@@ -40,6 +40,7 @@ fun CardsScreen(
     viewModel: CardsViewModel,
     onPickImport: () -> Unit,
     onStartChat: (Long) -> Unit,
+    onOpenHost: (Long) -> Unit,
 ) {
     val cards by viewModel.cards.collectAsState()
     LazyColumn(
@@ -69,6 +70,7 @@ fun CardsScreen(
                     onToggleExpand = { viewModel.select(card.id) },
                     onToggleEntry = { id, enabled -> viewModel.toggleEntry(id, enabled) },
                     onStartChat = { onStartChat(card.id) },
+                    onOpenHost = { onOpenHost(card.id) },
                 )
             }
         }
@@ -84,7 +86,7 @@ fun CardsScreen(
     }
 }
 
-/** 卡片卡片：名称 + 展开世界书 + 用卡开聊 */
+/** 卡片卡片：名称 + 展开世界书 + 用卡开聊 + 酒馆助手终端 */
 @Composable
 private fun CardItem(
     card: CardEntity,
@@ -93,6 +95,7 @@ private fun CardItem(
     onToggleExpand: () -> Unit,
     onToggleEntry: (Long, Boolean) -> Unit,
     onStartChat: () -> Unit,
+    onOpenHost: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -108,6 +111,10 @@ private fun CardItem(
                 }
                 TextButton(onClick = onStartChat) {
                     Text(text = "用这张卡聊天")
+                }
+                // M3：酒馆助手宿主（卡内脚本跑在 WebView 沙箱）
+                TextButton(onClick = onOpenHost) {
+                    Text(text = "终端")
                 }
             }
             // 世界书条目：启停开关 + 点开看正文

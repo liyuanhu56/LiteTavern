@@ -35,6 +35,13 @@ data class MessageEntity(
     val finishReason: String = "",
     /** 上报用量 JSON（cached_tokens 等），缓存命中率统计依赖 */
     val usageJson: String = "",
+    /**
+     * 本轮完整提示词快照（JSON 数组）：续写缓存保护的核心。
+     *
+     * 续写时不重跑世界书/RAG/变量注入，直接回放该字节串（动态注入块字节冻结），
+     * 末尾拼半截 assistant 消息——前缀与主路完全一致，缓存命中不打折。
+     */
+    val promptTail: String = "",
     val createdAt: Long = 0,
 )
 
