@@ -311,6 +311,34 @@ class ThNativeBridge(
 
     // ---------- ST 上下文适配（堕天终端按 SillyTavern 页面写，需要 getContext()） ----------
 
+    /** 本卡世界书名列表（单书模型：卡名即书名） */
+    private fun worldNamesJson(): JsonArray = runCatching {
+        val name = db.cardDao().cardById(cardId)?.name ?: "世界书"
+        JsonArray().apply { add(name) }
+    }.getOrDefault(JsonArray())
+
+    /**
+     * ST 事件常量（event_types.js 全量名）。
+     * 堕天终端启动时读 eventTypes.MESSAGE_SENT / MESSAGE_RECEIVED / MESSAGE_SWIPED 等，
+     * 缺键会让事件监听逐个变成 undefined，界面静默不联动。
+     */
+    private fun eventTypesJson(): JsonObject = JsonObject().apply {
+        addProperty("GENERATION_STARTED", "generation_started")
+        addProperty("GENERATION_STOPPED", "generation_stopped")
+        addProperty("GENERATION_ENDED", "generation_ended")
+        addProperty("GENERATION_AFTER_COMMANDS", "generation_after_commands")
+        addProperty("MESSAGE_SENT", "message_sent")
+        addProperty("MESSAGE_RECEIVED", "message_received")
+        addProperty("MESSAGE_UPDATED", "message_updated")
+        addProperty("MESSAGE_DELETED", "message_deleted")
+        addProperty("MESSAGE_SWIPED", "message_swiped")
+        addProperty("MESSAGE_SWIPE_DELETED", "message_swipe_deleted")
+        addProperty("CHARACTER_MESSAGE_RENDERED", "character_message_rendered")
+        addProperty("CHAT_CHANGED", "chat_id_changed")
+        addProperty("CHAT_COMPLETION_SETTINGS_READY", "chat_completion_settings_ready")
+        addProperty("WORLDINFO_UPDATED", "world_info_updated")
+    }
+
     /**
      * SillyTavern.getContext() 的数据源：会话 id、消息楼层、角色卡与用户名。
      * 只提供终端实际读取的字段，其余给安全默认值。
@@ -335,9 +363,11 @@ class ThNativeBridge(
                 }
             )
         }
-        val chars = JsonArray()
+        // ST 的 characters 是以 avatar 为键的对象；终端按 characters[characterId] 取当前卡
+        val chars = JsonObject()
         if (card != null) {
             chars.add(
+                "0",
                 JsonObject().apply {
                     addProperty("name", card.name)
                     addProperty("avatar", "none")
@@ -358,7 +388,11 @@ class ThNativeBridge(
             addProperty("name2", card?.name ?: "Char")
             addProperty("chatMetadata", "{}")
             addProperty("extensionSettings", "{}")
+            add("accountStorage", JsonObject())
+            add("world_names", worldNamesJson())
             addProperty("maxContext", 64000)
+            // 事件常量：终端启动即读 eventTypes.MESSAGE_SENT 等，缺失会在引导处抛 TypeError
+            add("eventTypes", eventTypesJson())
         }.toString()
     }.getOrDefault("{}")
 

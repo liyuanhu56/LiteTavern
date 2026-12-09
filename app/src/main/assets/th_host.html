@@ -29,6 +29,31 @@
 <div id="app"></div>
 <!-- Vue 全局：酒馆助手宿主会为脚本提供 Vue，堕天终端这类前端靠它渲染 -->
 <script src="/assets/vue.global.prod.js"></script>
+<!-- ST 页面外部库全局：jQuery($) / lodash(_) / zod(z) / YAML。酒馆助手脚本按这些全局名取用，
+     缺任何一个都会在启动处抛 ReferenceError（桃mini 与 MVU 的 $(...) 引导即依赖 jQuery） -->
+<script src="/assets/jquery.min.js"></script>
+<script src="/assets/lodash.min.js"></script>
+<script src="/assets/js-yaml.min.js"></script>
+<script src="/assets/zod.umd.js"></script>
+<script>
+"use strict";
+// zod UMD 挂在 window.Zod，MVU 包以全局 z 取 schema 工厂（ webpack externals：6707(e){e.exports=z} ）
+window.z = (window.Zod && window.Zod.z) || undefined;
+// MVU 调 YAML.stringify / YAML.parseDocument().toJS()：以 js-yaml 提供等价实现
+if (window.jsyaml) {
+    window.YAML = {
+        stringify: function (value) {
+            return window.jsyaml.dump(value, { lineWidth: -1, noRefs: true });
+        },
+        parseDocument: function (text) {
+            var js = window.jsyaml.load(text);
+            return { toJS: function () { return js; } };
+        },
+        parse: function (text) { return window.jsyaml.load(text); },
+        load: function (text) { return window.jsyaml.load(text); },
+    };
+}
+</script>
 <div id="logbtn">≡</div>
 <div id="console"></div>
 <script>
@@ -101,16 +126,95 @@
   window.eventMakeLast = function (t, f) { return on(t, f, { once: false, last: true }); };
   window.eventEmit = function (t) { emit.apply(null, arguments); };
 
-  // tavern_events 常量（对齐 ST event_types 名）
+  // tavern_events 常量（对齐 ST event_types 全量名，堕天终端按 Ia.MESSAGE_SWIPED 等取用）
   window.tavern_events = {
     GENERATION_STARTED: 'generation_started',
     GENERATION_STOPPED: 'generation_stopped',
+    GENERATION_ENDED: 'generation_ended',
+    GENERATION_AFTER_COMMANDS: 'generation_after_commands',
     MESSAGE_SENT: 'message_sent',
     MESSAGE_RECEIVED: 'message_received',
+    MESSAGE_UPDATED: 'message_updated',
+    MESSAGE_DELETED: 'message_deleted',
+    MESSAGE_SWIPED: 'message_swiped',
+    MESSAGE_SWIPE_DELETED: 'message_swipe_deleted',
     CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
     CHAT_CHANGED: 'chat_id_changed',
     CHAT_COMPLETION_SETTINGS_READY: 'chat_completion_settings_ready',
     WORLDINFO_UPDATED: 'world_info_updated',
+  };
+
+  // ---------- TavernHelper 聚合对象（桃mini 等脚本按 window.TavernHelper.<api> 调用） ----------
+  window.TavernHelper = {
+    getVariables: window.getVariables,
+    insertOrAssignVariables: window.insertOrAssignVariables,
+    insertVariables: window.insertVariables,
+    replaceVariables: window.replaceVariables,
+    deleteVariable: window.deleteVariable,
+    updateVariablesWith: window.updateVariablesWith,
+    getAllVariables: window.getAllVariables,
+    getChatMessages: window.getChatMessages,
+    setChatMessages: window.setChatMessages,
+    createChatMessages: window.createChatMessages,
+    getCurrentMessageId: window.getCurrentMessageId,
+    getWorldbook: window.getWorldbook,
+    updateWorldbookWith: window.updateWorldbookWith,
+    getWorldbookNames: window.getWorldbookNames,
+    getCharWorldbookNames: window.getCharWorldbookNames,
+    getLorebookEntries: window.getLorebookEntries,
+    setLorebookEntries: window.setLorebookEntries,
+    substitudeMacros: window.substitudeMacros,
+    injectPrompts: window.injectPrompts,
+    uninjectPrompts: window.uninjectPrompts,
+    eventOn: window.eventOn,
+    eventOnce: window.eventOnce,
+    eventOff: window.eventOff,
+    eventEmit: window.eventEmit,
+    eventMakeLast: window.eventMakeLast,
+    getCharData: function () {
+      var ctx = window.SillyTavern.getContext();
+      var chars = ctx.characters || {};
+      var ch = chars[ctx.characterId];
+      if (!ch && typeof chars === 'object') {
+        var keys = Object.keys(chars);
+        ch = keys.length ? chars[keys[0]] : null;
+      }
+      return ch || { name: 'Char', description: '', personality: '', scenario: '', first_mes: '', mes_example: '' };
+    },
+    getCurrentCharPrimaryLorebook: function () {
+      return window.getCurrentCharPrimaryLorebook();
+    },
+  };
+
+  // ---------- toastr（MVU 全局提示：落入宿主日志与浮层，不弹系统框） ----------
+  window.toastr = {
+    success: function (msg, title) { log('[toastr] ' + (title || '') + ' ' + (msg || ''), 'ok'); },
+    info: function (msg, title) { log('[toastr] ' + (title || '') + ' ' + (msg || ''), 'dim'); },
+    warning: function (msg, title) { log('[toastr] ' + (title || '') + ' ' + (msg || ''), 'dim'); },
+    error: function (msg, title) { log('[toastr] ' + (title || '') + ' ' + (msg || ''), 'err'); },
+    remove: function () {},
+    clear: function () {},
+    options: {},
+  };
+
+  // ---------- ST 页面辅助函数（脚本以全局名直接调用） ----------
+  window.getLastMessageId = function () {
+    var rows = window.getChatMessages(-1);
+    return rows.length ? rows[0].message_id : -1;
+  };
+  window.getScriptId = function () { return window.__LTCurrentScriptId || ''; };
+  window.getButtonEvent = function (name) { return 'button_' + String(name || ''); };
+  window.appendInexistentScriptButtons = function (buttons) { return buttons || []; };
+  window.replaceScriptButtons = function (buttons) { return buttons || []; };
+  window.getCharLorebooks = function () {
+    return Promise.resolve(tryParse(N.getCharWorldbookNames(), { primary: null, additional: [] }));
+  };
+  window.getLorebookSettings = function () {
+    return Promise.resolve({ selected_global_lorebooks: tryParse(N.getWorldbookNames(), []) });
+  };
+  window.getCurrentCharPrimaryLorebook = function () {
+    var r = tryParse(N.getCharWorldbookNames(), {});
+    return (r && r.primary) || null;
   };
 
   // ---------- 变量（桥线程同步返回，此处直接包装） ----------
@@ -205,13 +309,22 @@
         message: r.content,
         reasoning: r.reasoning,
         extra: {},
+        // MVU initvar 读 include_swipes 结果：swipes 必须是数组，否则 .map 抛错
+        swipes: [r.content],
+        swipe_id: 0,
       };
     });
   };
   window.setChatMessages = function (messages) {
-    var res = tryParse(N.setChatMessages(JSON.stringify(messages.map(function (m) {
+    // 只回写带 message 的条目：MVU 的 swipe 更新只传 message_id+swipes_data，
+    // 缺 message 的回写会把楼层清空
+    var payload = (messages || []).filter(function (m) {
+      return m && m.message_id != null && m.message !== undefined;
+    }).map(function (m) {
       return { messageId: m.message_id, content: m.message };
-    }))), {});
+    });
+    if (!payload.length) return;
+    var res = tryParse(N.setChatMessages(JSON.stringify(payload)), {});
     if (res.error) log('setChatMessages 失败: ' + res.error, 'err');
   };
   window.createChatMessages = function (messages) {
@@ -299,9 +412,28 @@
   window.getInjectedPrompts = function () { return injectedPrompts.slice(); };
 
   // ---------- SillyTavern 上下文适配 ----------
-  // 终端脚本按 ST 页面编写：读 SillyTavern.getContext() 的 chatId/chat 等字段
+  // 终端脚本按 ST 页面编写：读 SillyTavern.getContext() 的 chatId/chat/eventTypes 等字段。
+  // 堕天终端启动即取 We().eventTypes 与 We().chatId，缺字段会直接抛 TypeError，故在此兜底补齐。
   window.SillyTavern = {
-    getContext: function () { return tryParse(N.getTavernContext(), {}); },
+    getContext: function () {
+      var ctx = tryParse(N.getTavernContext(), {}) || {};
+      if (!ctx.eventTypes) ctx.eventTypes = window.tavern_events;
+      if (!ctx.characters || typeof ctx.characters !== 'object') ctx.characters = {};
+      if (typeof ctx.getRequestHeaders !== 'function') {
+        ctx.getRequestHeaders = function () { return {}; };
+      }
+      if (!ctx.accountStorage) ctx.accountStorage = {};
+      if (!Array.isArray(ctx.world_names)) ctx.world_names = [];
+      if (ctx.chat == null) ctx.chat = [];
+      if (ctx.chatId == null) ctx.chatId = '';
+      if (ctx.name1 == null) ctx.name1 = 'User';
+      if (ctx.name2 == null) ctx.name2 = 'Char';
+      if (ctx.characterId == null) ctx.characterId = 0;
+      return ctx;
+    },
+    getCurrentChatId: function () { return window.SillyTavern.getContext().chatId; },
+    getCurrentLocale: function () { return 'zh-CN'; },
+    ToolManager: { isToolCallingSupported: function () { return false; } },
   };
   if (window.parent && window.parent !== window) {
     try { window.parent.SillyTavern = window.SillyTavern; } catch (e) { /* 跨域忽略 */ }
