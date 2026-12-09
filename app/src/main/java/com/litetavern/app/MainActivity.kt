@@ -72,6 +72,17 @@ class MainActivity : ComponentActivity() {
     /** M3：终端模式打开的卡 id，非空时整页切 WebView 宿主 */
     private val hostCardId = mutableStateOf<Long?>(null)
 
+    /** M4：等待导入插件的目标卡 id（文件选择器回调时使用） */
+    private var pendingScriptCardId: Long = -1L
+
+    /** 插件导入选择器：JSON 为主，兼容所有文件（部分文件管理器给不出 json mime） */
+    private val scriptPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && pendingScriptCardId > 0) {
+            cardsViewModel.importScriptFrom(uri, pendingScriptCardId)
+        }
+        pendingScriptCardId = -1L
+    }
+
     /** 导入状态由 CardsViewModel 持有；这里只负责文件选择与桥接 */
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) cardsViewModel.importFrom(uri) { path ->
@@ -151,6 +162,10 @@ class MainActivity : ComponentActivity() {
                                 chatViewModel.startChatWithCard(cardId) { currentScreen.value = AppScreen.CHAT }
                             },
                             onOpenHost = { cardId -> hostCardId.value = cardId },
+                            onImportScript = { cardId ->
+                                pendingScriptCardId = cardId
+                                scriptPicker.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
                         )
                         AppScreen.SETTINGS -> SettingsScreen(providerSettings)
                     }

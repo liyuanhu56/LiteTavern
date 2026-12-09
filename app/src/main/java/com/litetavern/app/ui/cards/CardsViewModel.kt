@@ -114,6 +114,85 @@ class CardsViewModel(private val app: Application) : ViewModel() {
             .map { script -> script.name to script.codePath }
     }.getOrDefault(emptyList())
 
+    /** 插件导入状态（卡片页展示一行结果） */
+    var scriptImportState by mutableStateOf("")
+        private set
+
+    /**
+     * 导入酒馆助手脚本 JSON（ST 的 character_book 插件格式或裸脚本数组）。
+     *
+     * 支持三种形态：
+     * - 单个插件对象 {type, name, content, enabled, ...}（如桃mini 自动开关世界书）；
+     * - 插件对象数组；
+     * - {scripts:[...]} 包装。
+     * 内容写 cards/{id}/scripts/{序号}.js，并登记 CardScriptEntity（终端按序加载）。
+     */
+    fun importScriptFrom(uri: Uri, cardId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            scriptImportState = "解析插件中…"
+            val json = runCatching {
+                app.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            }.getOrNull()
+            if (json.isNullOrBlank()) {
+                scriptImportState = "读取文件失败"
+                return@launch
+            }
+            val items = parseScriptItems(json)
+            if (items.isEmpty()) {
+                scriptImportState = "不认识的插件格式"
+                return@launch
+            }
+            val dir = File(app.filesDir, "cards/$cardId/scripts").apply { mkdirs() }
+            val existing = db.cardDao().scriptsForCard(cardId)
+            var next = (existing.maxOfOrNull { it.sortKey } ?: -1) + 1
+            var index = existing.size
+            val entities = mutableListOf<com.litetavern.app.data.db.entity.CardScriptEntity>()
+            for ((name, content, enabled) in items) {
+                if (content.isBlank()) continue
+                val file = File(dir, "$index.js")
+                file.writeText(content)
+                entities += com.litetavern.app.data.db.entity.CardScriptEntity(
+                    cardId = cardId,
+                    name = name,
+                    enabled = enabled,
+                    codePath = file.relativeTo(app.filesDir).path,
+                    codeSha256 = "",
+                    codeChars = content.length.toLong(),
+                    sortKey = next,
+                )
+                index += 1
+                next += 1
+            }
+            if (entities.isEmpty()) {
+                scriptImportState = "插件内容为空"
+                return@launch
+            }
+            db.cardDao().insertScripts(entities)
+            scriptImportState = "已导入 ${entities.size} 个插件：" + entities.joinToString("、") { it.name }
+        }
+    }
+
+    /** 兼容多种插件 JSON 形态，抽出 (名字, 源码, 启用) */
+    private fun parseScriptItems(json: String): List<Triple<String, String, Boolean>> = runCatching {
+        val root = com.google.gson.JsonParser.parseString(json)
+        val arr = when {
+            root.isJsonArray -> root.asJsonArray
+            root.isJsonObject && root.asJsonObject.has("scripts") ->
+                root.asJsonObject.getAsJsonArray("scripts")
+            root.isJsonObject -> com.google.gson.JsonArray().apply { add(root) }
+            else -> com.google.gson.JsonArray()
+        }
+        arr.mapNotNull { el ->
+            val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val content = o.get("content")?.takeIf { it.isJsonPrimitive }?.asString
+                ?: o.get("code")?.takeIf { it.isJsonPrimitive }?.asString
+                ?: return@mapNotNull null
+            val name = o.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: "未命名插件"
+            val enabled = o.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: true
+            Triple(name, content, enabled)
+        }
+    }.getOrDefault(emptyList())
+
     /** 该卡最新会话 id；无会话就地开一个（终端脚本需要楼层上下文）。本地快查询，允许阻塞 */
     fun chatIdForCard(cardId: Long): Long = kotlinx.coroutines.runBlocking {
         val existing = db.chatDao().chatByCard(cardId)

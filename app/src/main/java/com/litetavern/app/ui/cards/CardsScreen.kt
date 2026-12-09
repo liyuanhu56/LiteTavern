@@ -44,6 +44,7 @@ fun CardsScreen(
     onPickImport: () -> Unit,
     onStartChat: (Long) -> Unit,
     onOpenHost: (Long) -> Unit,
+    onImportScript: (Long) -> Unit,
 ) {
     val cards by viewModel.cards.collectAsState()
     LazyColumn(
@@ -62,6 +63,13 @@ fun CardsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (viewModel.scriptImportState.isNotBlank()) {
+                    Text(
+                        text = viewModel.scriptImportState,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
             }
         }
         for (card in cards) {
@@ -75,6 +83,7 @@ fun CardsScreen(
                     onOverrideEntry = { id, override -> viewModel.overrideEntry(id, override) },
                     onStartChat = { onStartChat(card.id) },
                     onOpenHost = { onOpenHost(card.id) },
+                    onImportScript = { onImportScript(card.id) },
                 )
             }
         }
@@ -101,6 +110,7 @@ private fun CardItem(
     onOverrideEntry: (Long, Int) -> Unit,
     onStartChat: () -> Unit,
     onOpenHost: () -> Unit,
+    onImportScript: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -121,8 +131,12 @@ private fun CardItem(
                 TextButton(onClick = onOpenHost) {
                     Text(text = "终端")
                 }
+                // M4：导入酒馆助手脚本（.json 插件，如桃mini 自动开关世界书）
+                TextButton(onClick = onImportScript) {
+                    Text(text = "导入插件")
+                }
             }
-            // 世界书条目：启停开关 + 点开看正文
+            // 世界书条目：三态徽章 + 点开编辑
             if (expanded) {
                 for (entry in entries.take(200)) {
                     EntryRow(
