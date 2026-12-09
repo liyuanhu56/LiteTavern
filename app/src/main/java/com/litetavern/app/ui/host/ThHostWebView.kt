@@ -35,7 +35,7 @@ fun ThHostWebView(
     val bridge = remember(cardId, chatId) { ThNativeBridge(context.applicationContext, chatId, cardId) }
     val assetLoader = remember {
         WebViewAssetLoader.Builder()
-            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(context))
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
             .build()
     }
 
