@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.net.Uri
+import android.widget.Toast
 import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +73,9 @@ class MainActivity : ComponentActivity() {
 
     /** M3：终端模式打开的卡 id，非空时整页切 WebView 宿主 */
     private val hostCardId = mutableStateOf<Long?>(null)
+
+    /** 宿主日志查看页开关（架构页入口） */
+    private val showLogs = mutableStateOf(false)
 
     /** M4：等待导入插件的目标卡 id（文件选择器回调时使用） */
     private var pendingScriptCardId: Long = -1L
@@ -143,6 +148,16 @@ class MainActivity : ComponentActivity() {
                     .padding(padding)
                     .fillMaxSize(),
             ) {
+                if (showLogs.value) {
+                    HostLogScreen(
+                        text = cardsViewModel.hostLog,
+                        onRefresh = { cardsViewModel.loadHostLog() },
+                        onClear = { cardsViewModel.clearHostLog() },
+                        onExport = { exportLog() },
+                        onBack = { showLogs.value = false },
+                    )
+                    return@Box
+                }
                 val hostCard = hostCardId.value
                 if (hostCard != null) {
                     HostTerminalScreen(
@@ -196,6 +211,23 @@ class MainActivity : ComponentActivity() {
             }
             Text(text = coreStatus.value, style = MaterialTheme.typography.bodySmall)
         }
+    }
+
+    /** 导出宿主日志：走系统分享，可存到文件管理器或发给自己 */
+    private fun exportLog() {
+        val file = cardsViewModel.exportHostLog()
+        if (file == null) {
+            Toast.makeText(this, "暂无可导出的日志", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "LiteTavern 宿主日志")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "导出日志"))
     }
 
     /** 跨进程 ping，结果写回 [coreStatus] */

@@ -60,6 +60,10 @@ class ChatViewModel(
         private set
 
     private var chatId: Long = -1L
+
+    /** 当前会话所属卡 id（终端面板据此绑定同一张卡） */
+    var activeCardId by mutableStateOf(-1L)
+        private set
     private var cardEntries: List<CardEntryEntity> = emptyList()
     private var messagesJob: Job? = null
     private var streamJob: Job? = null
@@ -105,6 +109,7 @@ class ChatViewModel(
     private suspend fun switchChat(target: Long) = withContext(Dispatchers.IO) {
         chatId = target
         val chat = db.chatDao().chatById(target)
+        activeCardId = chat?.cardId ?: -1L
         cardEntries = if (chat != null && chat.cardId > 0) {
             db.cardDao().entriesForCard(chat.cardId)
         } else {

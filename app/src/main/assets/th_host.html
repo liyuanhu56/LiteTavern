@@ -47,6 +47,12 @@
     var box = document.getElementById('console');
     box.appendChild(el);
     box.scrollTop = box.scrollHeight;
+    // 同步落盘：App 内「宿主日志」可随时查看，不依赖截图
+    try {
+      if (window.__THNative && window.__THNative.log) {
+        window.__THNative.log('[' + (cls || 'dim') + '] ' + msg);
+      }
+    } catch (e) { /* 桥不可用时仅屏幕日志 */ }
   };
   window.__LTLog = log;
 

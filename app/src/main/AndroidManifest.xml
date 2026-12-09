@@ -21,6 +21,17 @@
             </intent-filter>
         </activity>
 
+        <!-- 日志导出：FileProvider 供系统分享读取 filesDir/export 下的文件 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- 双进程骨架：:core 独立堆承载大卡导入与向量批处理，崩溃与主进程隔离 -->
         <service
             android:name=".core.CoreService"

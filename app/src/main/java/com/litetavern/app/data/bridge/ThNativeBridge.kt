@@ -309,6 +309,45 @@ class ThNativeBridge(
         keys.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
     }
 
+    // ---------- 全局日志（宿主脚本日志落盘，App 内可查） ----------
+
+    /** 日志文件上限：超出后只保留尾部，避免长跑无限增长 */
+    private val logFile: File get() = File(context.filesDir, "logs/th_host.log")
+
+    /**
+     * 脚本日志落盘：一行一条（带时间戳），供「宿主日志」页查看。
+     * 由 th_host.html 的 log() 统一调用，JS 侧异常也会经此进来。
+     */
+    @JavascriptInterface
+    fun log(entry: String) {
+        runCatching {
+            val dir = logFile.parentFile ?: return@runCatching
+            if (!dir.exists()) dir.mkdirs()
+            val line = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+                .format(java.util.Date()) + "  " + entry + "\n"
+            logFile.appendText(line)
+            // 超过 256KB 截掉前半，保留最近内容
+            if (logFile.length() > 256 * 1024) {
+                val text = logFile.readText()
+                logFile.writeText(text.substring(text.length - 200 * 1024))
+            }
+        }
+    }
+
+    /** 读取日志尾部（最多 400 行），供 App 内展示 */
+    @JavascriptInterface
+    fun readLog(): String = runCatching {
+        if (!logFile.exists()) return@runCatching ""
+        logFile.readLines().takeLast(400).joinToString("\n")
+    }.getOrDefault("")
+
+    /** 清空日志文件 */
+    @JavascriptInterface
+    fun clearLog(): String = runCatching {
+        logFile.writeText("")
+        OK
+    }.getOrDefault(err("清空失败"))
+
     // ---------- 宏 / 设置 / 生成占位 ----------
 
     /** substitudeMacros：{{user}}/{{char}} + JS 侧注册宏由 shim 先行处理，这里兜底替换用户/角色名 */

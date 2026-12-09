@@ -151,6 +151,40 @@ class CardsViewModel(private val app: Application) : ViewModel() {
         }
     }
 
+    // ---------- 宿主日志 ----------
+
+    /** 宿主日志内容（WebView 脚本日志落盘文件的尾部） */
+    var hostLog by mutableStateOf("")
+        private set
+
+    /** 重新读取宿主日志（最多 400 行） */
+    fun loadHostLog() {
+        viewModelScope.launch(Dispatchers.IO) {
+            hostLog = runCatching {
+                val f = File(app.filesDir, "logs/th_host.log")
+                if (f.exists()) f.readLines().takeLast(400).joinToString("\n") else ""
+            }.getOrDefault("")
+        }
+    }
+
+    /** 清空宿主日志文件 */
+    fun clearHostLog() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { File(app.filesDir, "logs/th_host.log").writeText("") }
+            hostLog = ""
+        }
+    }
+
+    /** 导出日志：拷到可分享目录并返回 File，供系统分享/保存 */
+    fun exportHostLog(): File? = runCatching {
+        val src = File(app.filesDir, "logs/th_host.log")
+        if (!src.exists()) return@runCatching null
+        val dir = File(app.filesDir, "export").apply { mkdirs() }
+        val out = File(dir, "litetavern-host-log.txt")
+        src.copyTo(out, overwrite = true)
+        out
+    }.getOrNull()
+
     /** 插件导入状态（卡片页展示一行结果） */
     var scriptImportState by mutableStateOf("")
         private set
