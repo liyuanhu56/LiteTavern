@@ -39,6 +39,7 @@ import com.litetavern.app.ui.cards.CardsViewModelFactory
 import com.litetavern.app.ui.chat.ChatScreen
 import com.litetavern.app.ui.chat.ChatViewModel
 import com.litetavern.app.ui.chat.ChatViewModelFactory
+import com.litetavern.app.ui.host.HostLogScreen
 import com.litetavern.app.ui.host.HostTerminalScreen
 import com.litetavern.app.ui.settings.SettingsScreen
 import com.litetavern.app.ui.theme.LiteTavernTheme
