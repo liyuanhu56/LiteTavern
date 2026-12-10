@@ -362,30 +362,26 @@ if (window.jsyaml) {
   };
 
   // ---------- 世界书 ----------
-  // 返回 Promise<{name, entries:[...]}>：对齐酒馆助手真机语义（SPA 调 Re.getWorldbook(u).catch）；
-  // entries[].name = comment，SPA 图鉴按 r.name/r.uid/r.content 检索
+  // 返回 Promise<Array<entry>>：对齐酒馆助手真机语义（getWorldbook 即条目数组，
+  // SPA 里 Vn() 自己包 {name, entries}）；entry.name = comment，SPA 按 r.name/r.uid/r.content 检索
   window.getWorldbook = function (name) {
-    var data;
-    try { data = tryParse(N.getWorldbook(), {}) || {}; } catch (e) { data = {}; }
-    var rows = data.entries || [];
-    return Promise.resolve({
-      name: data.name || name || '',
-      entries: rows.map(function (e) {
-        return {
-          uid: e.uid,
-          name: e.name || e.comment,
-          comment: e.comment,
-          content: e.content,
-          key: (e.keys || '').split('\n').filter(Boolean),
-          keysecondary: (e.secondary_keys || '').split('\n').filter(Boolean),
-          constant: !!e.constant,
-          disable: !!e.disable,
-          position: e.position,
-          depth: e.depth,
-          order: e.order,
-        };
-      }),
-    });
+    var rows;
+    try { rows = (tryParse(N.getWorldbook(), {}) || {}).entries || []; } catch (e) { rows = []; }
+    return Promise.resolve(rows.map(function (e) {
+      return {
+        uid: e.uid,
+        name: e.name || e.comment,
+        comment: e.comment,
+        content: e.content,
+        key: (e.keys || '').split('\n').filter(Boolean),
+        keysecondary: (e.secondary_keys || '').split('\n').filter(Boolean),
+        constant: !!e.constant,
+        disable: !!e.disable,
+        position: e.position,
+        depth: e.depth,
+        order: e.order,
+      };
+    }));
   };
   window.updateWorldbookWith = function (entries) {
     var res = tryParse(N.updateWorldbookWith(JSON.stringify(entries)), {});
