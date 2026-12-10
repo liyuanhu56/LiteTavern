@@ -100,5 +100,13 @@ fun ThHostWebView(
                 loadUrl("https://appassets.androidplatform.net/assets/th_host.html")
             }
         },
+        // 离开终端页必须彻底销毁：17MB SPA 的 V8 堆与 Chromium 视图不销毁会随
+        // 反复开关不断累积，主进程内存吃满直接被系统杀（M4k6 之前"开几次后崩没了"根因）
+        onRelease = { web ->
+            web.stopLoading()
+            web.loadUrl("about:blank")
+            (web.parent as? ViewGroup)?.removeView(web)
+            web.destroy()
+        },
     )
 }
