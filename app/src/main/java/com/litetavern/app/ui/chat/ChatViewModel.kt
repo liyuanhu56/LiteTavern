@@ -63,6 +63,10 @@ class ChatViewModel(
 
     private var chatId: Long = -1L
 
+    /** 当前会话 id（聊天页顶栏的终端入口据此绑定同一会话） */
+    var activeChatId by mutableStateOf(-1L)
+        private set
+
     /** 当前会话所属卡 id（终端面板据此绑定同一张卡） */
     var activeCardId by mutableStateOf(-1L)
         private set
@@ -143,6 +147,7 @@ class ChatViewModel(
     /** 会话切换：重置消息订阅与卡片条目缓存 */
     private suspend fun switchChat(target: Long) = withContext(Dispatchers.IO) {
         chatId = target
+        activeChatId = target
         val chat = db.chatDao().chatById(target)
         activeCardId = chat?.cardId ?: -1L
         cardEntries = if (chat != null && chat.cardId > 0) {

@@ -1,6 +1,7 @@
 package com.litetavern.app.ui.cards
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import java.io.File
 import androidx.compose.runtime.getValue
@@ -295,6 +296,35 @@ class CardsViewModel(private val app: Application) : ViewModel() {
                 updatedAt = System.currentTimeMillis(),
             )
         )
+    }
+
+    /**
+     * 删除卡片：卡/世界书/正则/脚本/会话/消息/变量一次清干净，
+     * 终端本地数据（th_ls_<cardId> 与各会话注入 th_inject/chat_<id>）同步卸载。
+     * 返回被删卡的名称（UI 提示用），卡不存在返回 null。
+     */
+    suspend fun deleteCardCascade(cardId: Long): String? = withContext(Dispatchers.IO) {
+        val card = db.cardDao().cardById(cardId) ?: return@withContext null
+        val chatIds = db.chatDao().chatIdsByCard(cardId)
+        if (chatIds.isNotEmpty()) {
+            db.chatDao().deleteMessagesByChats(chatIds)
+            db.chatDao().deleteVariablesByChats(chatIds)
+            db.chatDao().deleteChatsByCard(cardId)
+        }
+        // 脚本正文落 filesDir/cards/<id>/scripts，表清完再删目录
+        db.cardDao().deleteEntriesByCard(cardId)
+        db.cardDao().deleteRegexesByCard(cardId)
+        db.cardDao().deleteScriptsByCard(cardId)
+        db.cardDao().deleteCard(cardId)
+        runCatching { File(app.filesDir, "cards/$cardId").deleteRecursively() }
+        runCatching {
+            app.getSharedPreferences("th_ls_$cardId", Context.MODE_PRIVATE).edit().clear().commit()
+            val inject = app.getSharedPreferences("th_inject", Context.MODE_PRIVATE)
+            val editor = inject.edit()
+            chatIds.forEach { editor.remove("chat_$it") }
+            editor.apply()
+        }
+        card.name
     }
 }
 

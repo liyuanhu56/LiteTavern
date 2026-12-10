@@ -90,4 +90,17 @@ interface CardDao {
     /** 删除脚本（连同落盘文件由调用方清理） */
     @Query("DELETE FROM card_scripts WHERE id = :scriptId")
     fun deleteScript(scriptId: Long)
+
+    /** 删卡级联：卡行与其世界书/正则/脚本一并清（脚本文件由调用方删） */
+    @Query("DELETE FROM cards WHERE id = :cardId")
+    suspend fun deleteCard(cardId: Long)
+
+    @Query("DELETE FROM card_entries WHERE cardId = :cardId")
+    suspend fun deleteEntriesByCard(cardId: Long)
+
+    @Query("DELETE FROM card_regex WHERE cardId = :cardId")
+    suspend fun deleteRegexesByCard(cardId: Long)
+
+    @Query("DELETE FROM card_scripts WHERE cardId = :cardId")
+    suspend fun deleteScriptsByCard(cardId: Long)
 }

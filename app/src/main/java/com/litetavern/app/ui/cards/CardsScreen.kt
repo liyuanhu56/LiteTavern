@@ -43,8 +43,8 @@ fun CardsScreen(
     viewModel: CardsViewModel,
     onPickImport: () -> Unit,
     onStartChat: (Long) -> Unit,
-    onOpenHost: (Long) -> Unit,
     onImportScript: (Long) -> Unit,
+    onDeleteCard: (Long) -> Unit,
 ) {
     val cards by viewModel.cards.collectAsState()
     val cardScripts by viewModel.scripts.collectAsState()
@@ -83,8 +83,8 @@ fun CardsScreen(
                     onEditEntry = { id, content, keys -> viewModel.updateEntry(id, content, keys) },
                     onOverrideEntry = { id, override -> viewModel.overrideEntry(id, override) },
                     onStartChat = { onStartChat(card.id) },
-                    onOpenHost = { onOpenHost(card.id) },
                     onImportScript = { onImportScript(card.id) },
+                    onDeleteCard = { onDeleteCard(card.id) },
                     onOpenScripts = { viewModel.loadScripts(card.id) },
                     scripts = cardScripts,
                     onToggleScript = { id, on -> viewModel.toggleScript(id, on) },
@@ -114,8 +114,8 @@ private fun CardItem(
     onEditEntry: (Long, String, String) -> Unit,
     onOverrideEntry: (Long, Int) -> Unit,
     onStartChat: () -> Unit,
-    onOpenHost: () -> Unit,
     onImportScript: () -> Unit,
+    onDeleteCard: () -> Unit,
     onOpenScripts: () -> Unit,
     scripts: List<com.litetavern.app.data.db.entity.CardScriptEntity>,
     onToggleScript: (Long, Boolean) -> Unit,
@@ -137,10 +137,6 @@ private fun CardItem(
                 TextButton(onClick = onStartChat) {
                     Text(text = "用这张卡聊天")
                 }
-                // M3：酒馆助手宿主（卡内脚本跑在 WebView 沙箱）
-                TextButton(onClick = onOpenHost) {
-                    Text(text = "终端")
-                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // M4：导入酒馆助手脚本（.json 插件，如桃mini 自动开关世界书）
@@ -152,6 +148,10 @@ private fun CardItem(
                     if (scriptsShown) onOpenScripts()
                 }) {
                     Text(text = if (scriptsShown) "收起脚本" else "脚本管理${if (scripts.isNotEmpty()) " (${scripts.size})" else ""}")
+                }
+                // 删卡级联：卡/世界书/脚本/会话/消息/变量/终端本地数据一起清
+                TextButton(onClick = onDeleteCard) {
+                    Text(text = "删除卡片", color = MaterialTheme.colorScheme.error)
                 }
             }
             // 脚本管理：启用位 + 删除

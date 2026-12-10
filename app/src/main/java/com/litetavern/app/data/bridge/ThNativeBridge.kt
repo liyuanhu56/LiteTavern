@@ -375,11 +375,11 @@ class ThNativeBridge(
                 }
             )
         }
-        // ST 的 characters 是以 avatar 为键的对象；终端按 characters[characterId] 取当前卡
-        val chars = JsonObject()
+        // ST 的 characters 是数组（下标即 characterId）；终端 n2() 里 for..of 直接遍历，
+        // 做成对象会抛 "object is not iterable"，必须保持数组形态
+        val chars = JsonArray()
         if (card != null) {
             chars.add(
-                "0",
                 JsonObject().apply {
                     addProperty("name", card.name)
                     addProperty("avatar", "none")
@@ -388,6 +388,16 @@ class ThNativeBridge(
                     addProperty("scenario", card.scenario)
                     addProperty("first_mes", card.firstMes)
                     addProperty("mes_example", "")
+                    add("data", JsonObject().apply {
+                        addProperty("name", card.name)
+                        addProperty("description", card.description)
+                        addProperty("personality", card.personality)
+                        addProperty("scenario", card.scenario)
+                        addProperty("first_mes", card.firstMes)
+                        addProperty("mes_example", "")
+                        addProperty("world", "")
+                        add("extensions", JsonObject())
+                    })
                 }
             )
         }

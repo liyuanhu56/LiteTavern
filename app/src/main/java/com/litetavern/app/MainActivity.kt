@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -26,8 +27,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -82,6 +86,9 @@ class MainActivity : ComponentActivity() {
     /** M4：等待导入插件的目标卡 id（文件选择器回调时使用） */
     private var pendingScriptCardId: Long = -1L
 
+    /** M4k5：等待确认删除的卡 id（弹窗确认后级联清终端数据） */
+    private val pendingDeleteCardId = mutableStateOf<Long?>(null)
+
     /** 插件导入选择器：JSON 为主，兼容所有文件（部分文件管理器给不出 json mime） */
     private val scriptPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && pendingScriptCardId > 0) {
@@ -130,6 +137,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun AppRoot() {
         val current = currentScreen.value
+        val scope = rememberCoroutineScope()
         // remember 包一层 MutableState，切页状态在重组间保持
         Scaffold(
             bottomBar = {
@@ -173,25 +181,60 @@ class MainActivity : ComponentActivity() {
                 } else {
                     when (current) {
                         AppScreen.HOME -> HomeScreen()
-                        AppScreen.CHAT -> ChatScreen(chatViewModel, providerSettings.fontSp.value)
+                        AppScreen.CHAT -> ChatScreen(
+                            chatViewModel,
+                            providerSettings.fontSp.value,
+                            // 卡绑定终端入口：与聊天同卡同会话，注入/变量直接互通
+                            onOpenTerminal = { cardId ->
+                                hostCardId.value = cardId
+                            },
+                        )
                         AppScreen.CARDS -> CardsScreen(
                             viewModel = cardsViewModel,
                             onPickImport = { filePicker.launch(arrayOf("image/png", "image/jpeg")) },
                             onStartChat = { cardId ->
                                 chatViewModel.startChatWithCard(cardId) { currentScreen.value = AppScreen.CHAT }
                             },
-                            // 终端与聊天共用该卡会话：打开终端时把聊天页也切到同一张卡
-                            onOpenHost = { cardId ->
-                                hostCardId.value = cardId
-                                chatViewModel.startChatWithCard(cardId)
-                            },
                             onImportScript = { cardId ->
                                 pendingScriptCardId = cardId
                                 scriptPicker.launch(arrayOf("application/json", "text/plain", "*/*"))
                             },
+                            onDeleteCard = { cardId ->
+                                pendingDeleteCardId.value = cardId
+                            },
                         )
                         AppScreen.SETTINGS -> SettingsScreen(providerSettings)
                     }
+                }
+
+                // 删卡确认：级联清卡/世界书/脚本/会话/消息/变量与终端本地数据
+                pendingDeleteCardId.value?.let { cardId ->
+                    AlertDialog(
+                        onDismissRequest = { pendingDeleteCardId.value = null },
+                        title = { Text(text = "删除这张卡？") },
+                        text = {
+                            Text(
+                                text = "会一并删除该卡的世界书、脚本、聊天记录、" +
+                                    "会话变量与终端本地数据，不可恢复。",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                pendingDeleteCardId.value = null
+                                scope.launch {
+                                    cardsViewModel.deleteCardCascade(cardId)
+                                }
+                            }) {
+                                Text(text = "删除", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingDeleteCardId.value = null }) {
+                                Text(text = "取消")
+                            }
+                        },
+                    )
                 }
             }
         }

@@ -37,7 +37,11 @@ import androidx.compose.ui.unit.dp
  * [fontSp] 为正文字号（sp），思考与辅助文字按 0.85 倍跟随，由设置页实时驱动。
  */
 @Composable
-fun ChatScreen(viewModel: ChatViewModel, fontSp: Float) {
+fun ChatScreen(
+    viewModel: ChatViewModel,
+    fontSp: Float,
+    onOpenTerminal: (Long) -> Unit = {},
+) {
     val state = viewModel.uiState
     val listState = rememberLazyListState()
     val input = remember { mutableStateOf("") }
@@ -88,6 +92,18 @@ fun ChatScreen(viewModel: ChatViewModel, fontSp: Float) {
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                     }
+                }
+            }
+        }
+        // 卡绑定终端：当前会话属于某张卡时才出现，点开即同一会话的终端宿主
+        if (viewModel.activeCardId > 0 && viewModel.activeChatId > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+            ) {
+                TextButton(onClick = { onOpenTerminal(viewModel.activeCardId) }) {
+                    Text(text = "终端", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

@@ -25,6 +25,19 @@ interface ChatDao {
     @Query("SELECT * FROM chats WHERE cardId = :cardId ORDER BY updatedAt DESC LIMIT 1")
     suspend fun chatByCard(cardId: Long): ChatEntity?
 
+    /** 删卡级联：查该卡全部会话 id（先查后逐表删，messages/chat_variables 按会话清） */
+    @Query("SELECT id FROM chats WHERE cardId = :cardId")
+    suspend fun chatIdsByCard(cardId: Long): List<Long>
+
+    @Query("DELETE FROM chats WHERE cardId = :cardId")
+    suspend fun deleteChatsByCard(cardId: Long)
+
+    @Query("DELETE FROM messages WHERE chatId IN (:chatIds)")
+    suspend fun deleteMessagesByChats(chatIds: List<Long>)
+
+    @Query("DELETE FROM chat_variables WHERE chatId IN (:chatIds)")
+    suspend fun deleteVariablesByChats(chatIds: List<Long>)
+
     @Insert
     fun insertMessage(message: MessageEntity): Long
 
