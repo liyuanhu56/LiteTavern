@@ -8,6 +8,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -31,9 +32,14 @@ fun ThHostWebView(
     chatId: Long,
     scriptSources: List<Pair<String, String>>, // name -> code（仅用于元数据展示）
     modifier: Modifier = Modifier,
+    onBridgeReady: (ThNativeBridge) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val bridge = remember(cardId, chatId) { ThNativeBridge(context.applicationContext, chatId, cardId) }
+    val bridge = remember(cardId, chatId) {
+        ThNativeBridge(context.applicationContext, chatId, cardId)
+    }
+    // 回传桥实例：迁移/重组时也通知一次，聊天页据此读取本聊天的终端注入
+    LaunchedEffect(bridge) { onBridgeReady(bridge) }
     val assetLoader = remember {
         WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))

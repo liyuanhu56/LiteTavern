@@ -71,22 +71,18 @@ object VariablesStore {
         for (part in normalize(pointer)) {
             node = when (node) {
                 is JsonObject -> node.get(part) ?: return null
-                is JsonArray -> part.toIntOrNull()?.let { node.get(it) } ?: return null
+                is JsonArray -> part.toIntOrNull()?.takeIf { it in 0 until node.size() }?.let { node.get(it) } ?: return null
                 else -> return null
             }
         }
         return node
     }
 
-    /** 指针规范化：空串与裸 "/" 都视作根；~0/~1 转义还原 */
+    /** 指针规范化：空串与裸 "/" 都视作根；段内 ~0/~1 转义还原（RFC 6901：先 ~1 后 ~0） */
     private fun normalize(pointer: String): List<String> {
         if (pointer.isBlank() || pointer == "/") return emptyList()
         return pointer.trim().trim('/').split("/").map { part ->
-            when (part) {
-                "~0" -> "~"
-                "~1" -> "/"
-                else -> part
-            }
+            if (part.contains('~')) part.replace("~1", "/").replace("~0", "~") else part
         }
     }
 

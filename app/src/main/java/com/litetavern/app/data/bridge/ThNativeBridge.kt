@@ -27,6 +27,12 @@ class ThNativeBridge(
     private val gson = Gson()
     private val db = AppDatabase.get(context)
 
+    /** 终端提示词注入：按聊天隔离，聊天页发请求时读取 */
+    private val injections = TerminalInjectionStore(context)
+
+    /** 页面 localStorage：按卡隔离，避免多卡终端共用一套主题/状态缓存串台 */
+    private val pageStorage get() = context.getSharedPreferences("th_ls_$cardId", Context.MODE_PRIVATE)
+
     // ---------- 变量（MVU 双轨共享存储：chat_variables 根指针一行整树） ----------
 
     /** 读整棵变量树（含 stat_data 等根键） */
@@ -135,14 +141,16 @@ class ThNativeBridge(
 
     // ---------- 世界书 ----------
 
-    /** getWorldbook：本卡全部条目 [{uid, comment, content, keys, constant, enabled, position, depth}] */
+    /** getWorldbook：本卡全部条目（带 name，终端按 name 查图鉴条目） */
     @JavascriptInterface
     fun getWorldbook(): String = runCatching {
+        val bookName = db.cardDao().cardById(cardId)?.name ?: "世界书"
         val arr = JsonArray()
         db.cardDao().entriesForCard(cardId).forEach { e ->
             arr.add(
                 JsonObject().apply {
                     addProperty("uid", e.id)
+                    addProperty("name", e.comment)
                     addProperty("comment", e.comment)
                     addProperty("content", e.content)
                     addProperty("keys", e.keys)
@@ -155,8 +163,11 @@ class ThNativeBridge(
                 }
             )
         }
-        arr.toString()
-    }.getOrDefault("[]")
+        JsonObject().apply {
+            addProperty("name", bookName)
+            add("entries", arr)
+        }.toString()
+    }.getOrDefault("{\"name\":\"\",\"entries\":[]}")
 
     /** updateWorldbookWith：按 uid 更新 content 与 enable（启用位落库） */
     @JavascriptInterface
@@ -208,6 +219,7 @@ class ThNativeBridge(
                     addProperty("uid", e.id)
                     addProperty("display_index", index)
                     addProperty("comment", e.comment)
+                    addProperty("name", e.comment)
                     addProperty("enabled", entryModeOn(e))
                     addProperty("type", if (e.constant) "constant" else "selective")
                     addProperty("position", positionName(e.position))
@@ -465,6 +477,80 @@ class ThNativeBridge(
     /** getScriptButtons：M3 返回空数组（按钮注入 M4） */
     @JavascriptInterface
     fun getScriptButtons(): String = "[]"
+
+    // ---------- 终端提示词注入（injectPrompts：按聊天落库，聊天页发请求时读取） ----------
+
+    /**
+     * 注入提示词：同 id 覆盖、新 id 追加（对齐酒馆助手聚合语义）。
+     * 入参单条或数组；返回当前注入总数。
+     */
+    @JavascriptInterface
+    fun injectPrompts(json: String): String = runCatching {
+        val items = mutableListOf<TerminalInjection>()
+        val trimmed = json.trim()
+        if (trimmed.startsWith("[")) {
+            val arr = org.json.JSONArray(trimmed)
+            for (i in 0 until arr.length()) TerminalInjection.fromJson(arr.getJSONObject(i))?.let(items::add)
+        } else {
+            TerminalInjection.fromJson(org.json.JSONObject(trimmed))?.let(items::add)
+        }
+        if (items.isNotEmpty()) injections.upsert(chatId, items)
+        injections.list(chatId).size.toString()
+    }.getOrDefault("0")
+
+    /** 按 id 移除注入；入参单 id、数组或空（清空） */
+    @JavascriptInterface
+    fun uninjectPrompts(idsJson: String): String = runCatching {
+        val ids = mutableListOf<String>()
+        val trimmed = idsJson.trim()
+        when {
+            trimmed.isEmpty() -> injections.remove(chatId, emptyList())
+            trimmed.startsWith("[") -> {
+                val arr = org.json.JSONArray(trimmed)
+                for (i in 0 until arr.length()) {
+                    val el = arr.get(i)
+                    when (el) {
+                        is String -> ids.add(el)
+                        is org.json.JSONObject -> el.optString("id").takeIf { it.isNotBlank() }?.let(ids::add)
+                    }
+                }
+            }
+            trimmed.startsWith("{") -> {
+                org.json.JSONObject(trimmed).optString("id").takeIf { it.isNotBlank() }?.let(ids::add)
+            }
+            else -> ids.add(trimmed)
+        }
+        injections.remove(chatId, ids)
+        injections.list(chatId).size.toString()
+    }.getOrDefault("0")
+
+    /** 聊天页读取当前会话的注入（Kotlin 侧调用，不进 JS 桥面） */
+    fun injectionsForChat(): List<TerminalInjection> = injections.list(chatId)
+
+    // ---------- 页面 localStorage（按卡隔离：th_ls_{cardId}，杜绝多卡终端串台） ----------
+
+    @JavascriptInterface
+    fun lsGetItem(key: String): String = runCatching { pageStorage.getString(key, "") ?: "" }.getOrDefault("")
+
+    @JavascriptInterface
+    fun lsSetItem(key: String, value: String): String = runCatching {
+        pageStorage.edit().putString(key, value).apply()
+        OK
+    }.getOrDefault(err("localStorage 写入失败"))
+
+    @JavascriptInterface
+    fun lsRemoveItem(key: String): String = runCatching {
+        pageStorage.edit().remove(key).apply()
+        OK
+    }.getOrDefault(err("localStorage 删除失败"))
+
+    /** 页面启动时按前缀回填（对齐 localStorage 的持久语义） */
+    @JavascriptInterface
+    fun lsDump(): String = runCatching {
+        val o = JsonObject()
+        pageStorage.all?.forEach { (k, v) -> if (v is String) o.addProperty(k, v) }
+        o.toString()
+    }.getOrDefault("{}")
 
     private fun scriptDir(): File = File(context.filesDir, "cards/$cardId/scripts")
 

@@ -362,21 +362,29 @@ if (window.jsyaml) {
   };
 
   // ---------- 世界书 ----------
+  // 返回 Promise<{name, entries:[...]}>：对齐酒馆助手真机语义（SPA 调 Re.getWorldbook(u).catch）；
+  // entries[].name = comment，SPA 图鉴按 r.name/r.uid/r.content 检索
   window.getWorldbook = function (name) {
-    var rows = tryParse(N.getWorldbook(), []);
-    return rows.map(function (e) {
-      return {
-        uid: e.uid,
-        comment: e.comment,
-        content: e.content,
-        key: (e.keys || '').split('\n').filter(Boolean),
-        keysecondary: (e.secondary_keys || '').split('\n').filter(Boolean),
-        constant: !!e.constant,
-        disable: !!e.disable,
-        position: e.position,
-        depth: e.depth,
-        order: e.order,
-      };
+    var data;
+    try { data = tryParse(N.getWorldbook(), {}) || {}; } catch (e) { data = {}; }
+    var rows = data.entries || [];
+    return Promise.resolve({
+      name: data.name || name || '',
+      entries: rows.map(function (e) {
+        return {
+          uid: e.uid,
+          name: e.name || e.comment,
+          comment: e.comment,
+          content: e.content,
+          key: (e.keys || '').split('\n').filter(Boolean),
+          keysecondary: (e.secondary_keys || '').split('\n').filter(Boolean),
+          constant: !!e.constant,
+          disable: !!e.disable,
+          position: e.position,
+          depth: e.depth,
+          order: e.order,
+        };
+      }),
     });
   };
   window.updateWorldbookWith = function (entries) {
@@ -409,23 +417,38 @@ if (window.jsyaml) {
     return Array.isArray(res) ? res : [];
   };
 
-  // ---------- 提示词注入（injectPrompts：终端用它塞系统提示） ----------
+  // ---------- 提示词注入（injectPrompts：走桥按聊天落库，聊天页发请求时读取） ----------
+  // injectPrompts([{id, position, depth, role, should_scan, content}]) → 数量
+  // uninjectPrompts(ids|[{id}]|空) → 数量
   var injectedPrompts = [];
   window.injectPrompts = function (prompts) {
-    if (Array.isArray(prompts)) injectedPrompts = injectedPrompts.concat(prompts);
-    else if (prompts) injectedPrompts.push(prompts);
-    return injectedPrompts.length;
+    var list = Array.isArray(prompts) ? prompts : (prompts ? [prompts] : []);
+    var res = tryParse(N.injectPrompts(JSON.stringify(list)), '0');
+    var n = parseInt(res, 10);
+    if (isNaN(n)) { log('injectPrompts 失败: ' + res, 'err'); return injectedPrompts.length; }
+    list.forEach(function (p) {
+      var id = p && p.id;
+      if (!id) return;
+      var rest = injectedPrompts.filter(function (x) { return x.id !== id; });
+      rest.push(p);
+      injectedPrompts = rest;
+    });
+    return n;
   };
   window.uninjectPrompts = function (prompts) {
-    if (!prompts) { injectedPrompts = []; return 0; }
-    var ids = (Array.isArray(prompts) ? prompts : [prompts]).map(function (p) {
-      return typeof p === 'string' ? p : (p && (p.id || p.name));
-    });
-    injectedPrompts = injectedPrompts.filter(function (p) {
-      var k = typeof p === 'string' ? p : (p && (p.id || p.name));
-      return ids.indexOf(k) < 0;
-    });
-    return injectedPrompts.length;
+    var ids;
+    if (!prompts) {
+      ids = [];
+      injectedPrompts = [];
+    } else {
+      ids = (Array.isArray(prompts) ? prompts : [prompts]).map(function (p) {
+        return typeof p === 'string' ? p : (p && (p.id || p.name));
+      }).filter(Boolean);
+      injectedPrompts = injectedPrompts.filter(function (p) { return ids.indexOf(p.id) < 0; });
+    }
+    var res = tryParse(N.uninjectPrompts(JSON.stringify(ids)), '0');
+    var n = parseInt(res, 10);
+    return isNaN(n) ? 0 : n;
   };
   window.getInjectedPrompts = function () { return injectedPrompts.slice(); };
 
@@ -565,6 +588,37 @@ if (window.jsyaml) {
   window.substitudeMacros = function (text) { return N.substitudeMacros(text); };
   window.saveSettings = function (settings) { N.saveSettings(JSON.stringify(settings)); };
   window.loadSettings = function (def) { return tryParse(N.loadSettings(JSON.stringify(def || {})), def || {}); };
+  // localStorage 按卡隔离代理：数据落 __THNative（th_ls_{cardId}），
+  // 启动时回填一次，之后的读写都过桥（同源 localStorage 会跨卡串台）
+  (function isolateStorage() {
+    var backup = {};
+    try { backup = tryParse(N.lsDump(), {}) || {}; } catch (e) { backup = {}; }
+    Object.keys(backup).forEach(function (k) {
+      try { window.localStorage.setItem(k, backup[k]); } catch (e) { /* 忽略个别键失败 */ }
+    });
+    var store = window.localStorage;
+    var shim = {
+      setItem: function (k, v) {
+        try { store.setItem(k, v); } catch (e) { /* 配额错误不阻断 */ }
+        try { N.lsSetItem(String(k), String(v)); } catch (e) { /* 桥失败仅内存 */ }
+      },
+      getItem: function (k) {
+        try { return N.lsGetItem(String(k)); } catch (e) { return store.getItem(k); }
+      },
+      removeItem: function (k) {
+        try { store.removeItem(k); } catch (e) { /* 忽略 */ }
+        try { N.lsRemoveItem(String(k)); } catch (e) { /* 忽略 */ }
+      },
+      key: function (i) { return store.key(i); },
+      clear: function () {
+        try { store.clear(); } catch (e) { /* 忽略 */ }
+        try { backup = tryParse(N.lsDump(), {}) || {}; Object.keys(backup).forEach(function (k) { N.lsRemoveItem(k); }); } catch (e) { /* 忽略 */ }
+      },
+    };
+    try {
+      Object.defineProperty(window, 'localStorage', { value: shim, configurable: true });
+    } catch (e) { /* 只读环境保持原样（终端主题类缓存退化为内存级） */ }
+  })();
   window.getScriptButtons = function () { return []; };
   ['generate', 'generateRaw', 'triggerSlash'].forEach(function (api) {
     window[api] = function () {

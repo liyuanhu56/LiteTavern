@@ -1,5 +1,6 @@
 package com.litetavern.app.data.bridge
 
+import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +13,11 @@ import org.junit.Test
  * 变量合并语义测试：对齐酒馆助手 insertOrAssign / replace / delete 的行为。
  */
 class VariablesStoreTest {
+
+    // 下标取值：Gson 没有 operator get，测试里用扩展把路径写得像 JS 一样直白
+    private operator fun JsonElement.get(key: String): JsonElement = asJsonObject.get(key)
+
+    private operator fun JsonElement.get(index: Int): JsonElement = asJsonArray.get(index)
 
     private fun obj(json: String) = JsonParser.parseString(json).asJsonObject
 
@@ -91,6 +97,6 @@ class VariablesStoreTest {
         val root = obj("""{"k":1}""")
         // 空指针读根：路径解析为空列表时返回根自身
         assertEquals(root, VariablesStore.readAtPointer(root, ""))
-        assertFalse(VariablesStore.parseOrNull("{}")!!.entrySet().isEmpty())
+        assertFalse(VariablesStore.parseOrNull("""{"k":1}""")!!.entrySet().isEmpty())
     }
 }

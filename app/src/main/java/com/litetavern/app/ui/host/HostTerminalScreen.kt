@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
  *
  * 脚本源码从 filesDir 读取（CardScriptEntity.codePath），
  * 加载失败/无脚本时仍打开宿主页（console 面板可见 API 挂载情况）。
+ * onBridgeReady 回传本页桥实例：聊天页据此读取终端注入（按聊天隔离）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,6 +27,7 @@ fun HostTerminalScreen(
     chatId: Long,
     scriptSources: List<Pair<String, String>>,
     onBack: () -> Unit,
+    onBridgeReady: (com.litetavern.app.data.bridge.ThNativeBridge) -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -41,6 +43,7 @@ fun HostTerminalScreen(
             chatId = chatId,
             scriptSources = scriptSources,
             modifier = Modifier.fillMaxWidth().weight(1f),
+            onBridgeReady = onBridgeReady,
         )
     }
 }

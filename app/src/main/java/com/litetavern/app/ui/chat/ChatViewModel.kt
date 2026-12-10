@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.litetavern.app.data.card.WorldBookAssembler
+import com.litetavern.app.data.bridge.ThNativeBridge
+import com.litetavern.app.data.bridge.TerminalInjection
 import com.litetavern.app.data.db.AppDatabase
 import com.litetavern.app.data.db.entity.ChatEntity
 import com.litetavern.app.data.db.entity.CardEntryEntity
@@ -67,6 +69,39 @@ class ChatViewModel(
     private var cardEntries: List<CardEntryEntity> = emptyList()
     private var messagesJob: Job? = null
     private var streamJob: Job? = null
+
+    /** 终端注入的提示词（按聊天隔离，宿主面板写入、发请求时读取） */
+    private var terminalInjections: List<TerminalInjection> = emptyList()
+    private var injectionBridge: ThNativeBridge? = null
+
+    /** 装配注入桥（ChatActivity 打开终端面板时传入当前桥实例） */
+    fun attachInjectionBridge(bridge: ThNativeBridge) {
+        injectionBridge = bridge
+        refreshInjections()
+    }
+
+    /** 重读当前会话的注入（切会话/终端更新后调用） */
+    fun refreshInjections() {
+        terminalInjections = injectionBridge?.injectionsForChat() ?: emptyList()
+    }
+
+    /**
+     * 终端注入进消息流：depth 从聊天末尾起算（0=贴最新消息），
+     * 同 depth 按 shouldScan 在后；role=system 进 system、其余按 user。
+     */
+    private fun applyInjections(history: List<MessageWire>): List<MessageWire> {
+        if (terminalInjections.isEmpty()) return history
+        val inChat = terminalInjections.filter { it.position == "in_chat" }
+        if (inChat.isEmpty()) return history
+        val out = history.toMutableList()
+        inChat.sortedWith(compareByDescending<TerminalInjection> { it.depth }.thenBy { it.shouldScan })
+            .forEach { inj ->
+                val wire = MessageWire(if (inj.role == "system") "system" else "user", inj.content)
+                val idx = (out.size - inj.depth).coerceIn(0, out.size)
+                out.add(idx, wire)
+            }
+        return out
+    }
 
     init {
         loadLatestChat()
@@ -146,6 +181,8 @@ class ChatViewModel(
             return
         }
         streamJob = viewModelScope.launch {
+            // 发送前重读终端注入：终端面板可能刚更新过（按聊天隔离）
+            refreshInjections()
             // 先落用户消息，历史随后从库里取
             withContext(Dispatchers.IO) {
                 db.chatDao().insertMessage(
@@ -172,7 +209,7 @@ class ChatViewModel(
                     .filter { it.isNotBlank() }
                     .joinToString("\n\n")
                 if (prefix.isNotBlank()) add(MessageWire("system", prefix))
-                addAll(history)
+                addAll(applyInjections(history))
                 if (segments.tailText.isNotBlank()) add(MessageWire("system", segments.tailText))
             }
             uiState = uiState.copy(streaming = true, streamingBody = "", streamingReasoning = "", error = null)

@@ -167,6 +167,8 @@ class MainActivity : ComponentActivity() {
                         chatId = cardsViewModel.chatIdForCard(hostCard),
                         scriptSources = cardsViewModel.scriptSourcesOf(hostCard),
                         onBack = { hostCardId.value = null },
+                        // 桥就绪后交给聊天页：终端注入按聊天落库，发请求时从这里读
+                        onBridgeReady = { chatViewModel.attachInjectionBridge(it) },
                     )
                 } else {
                     when (current) {
