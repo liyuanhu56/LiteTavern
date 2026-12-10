@@ -29,8 +29,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -169,15 +173,28 @@ class MainActivity : ComponentActivity() {
                     return@Box
                 }
                 val hostCard = hostCardId.value
-                if (hostCard != null) {
+                // 终端页参数（chatId/脚本）异步解析：composition 里禁止主线程查库，
+                // 否则上一次终端的桥线程/ :core 写锁会让主线程无限等待（载入卡死根因）
+                var hostParams by remember(hostCard) { mutableStateOf<Pair<Long, Pair<Long, List<Pair<String, String>>>>?>(null) }
+                LaunchedEffect(hostCard) {
+                    hostParams = hostCard?.let { card ->
+                        val chatId = cardsViewModel.chatIdForCardSuspend(card)
+                        val scripts = cardsViewModel.scriptSourcesSuspend(card)
+                        card to (chatId to scripts)
+                    }
+                }
+                if (hostCard != null && hostParams != null) {
+                    val (chatId, scripts) = hostParams!!.second
                     HostTerminalScreen(
                         cardId = hostCard,
-                        chatId = cardsViewModel.chatIdForCard(hostCard),
-                        scriptSources = cardsViewModel.scriptSourcesOf(hostCard),
+                        chatId = chatId,
+                        scriptSources = scripts,
                         onBack = { hostCardId.value = null },
                         // 桥就绪后交给聊天页：终端注入按聊天落库，发请求时从这里读
                         onBridgeReady = { chatViewModel.attachInjectionBridge(it) },
                     )
+                } else if (hostCard != null) {
+                    // 参数解析中：占位空页，避免旧 WebView 残留
                 } else {
                     when (current) {
                         AppScreen.HOME -> HomeScreen()

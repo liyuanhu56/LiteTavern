@@ -109,11 +109,13 @@ class CardsViewModel(private val app: Application) : ViewModel() {
 
     // ---------- M3：酒馆助手宿主支持 ----------
 
-    /** 读某卡全部启用脚本（name -> codePath），供终端页按路径经 URL 拦截流式加载 */
-    fun scriptSourcesOf(cardId: Long): List<Pair<String, String>> = runCatching {
-        db.cardDao().scriptsForCard(cardId)
-            .filter { it.enabled }
-            .map { script -> script.name to script.codePath }
+    /** 读某卡全部启用脚本（name -> codePath）：挂起版，IO 在协程里做（同上，禁主线程阻塞） */
+    suspend fun scriptSourcesSuspend(cardId: Long): List<Pair<String, String>> = runCatching {
+        withContext(Dispatchers.IO) {
+            db.cardDao().scriptsForCard(cardId)
+                .filter { it.enabled }
+                .map { script -> script.name to script.codePath }
+        }
     }.getOrDefault(emptyList())
 
     /** 脚本面板当前查看的卡 id */
@@ -283,12 +285,14 @@ class CardsViewModel(private val app: Application) : ViewModel() {
 
     /**
      * 该卡自己的会话 id（与聊天页共用同一条，不另起「终端会话」）。
-     * 无会话就地开一个：终端脚本的楼层读写都落在这条会话里，聊天页立即可见。
+     * 挂起版：UI 层必须在协程/LaunchedEffect 里调用，绝不能在 composition 里
+     * runBlocking 查库——上一次终端的桥线程或 :core 写锁会让主线程无限等待，
+     * 整个界面连同 WebView 一起冻死（M4k5 之前"第二次载入卡死"的根因）。
      */
-    fun chatIdForCard(cardId: Long): Long = kotlinx.coroutines.runBlocking {
+    suspend fun chatIdForCardSuspend(cardId: Long): Long {
         val existing = db.chatDao().chatByCard(cardId)
-        if (existing != null) return@runBlocking existing.id
-        db.chatDao().insertChat(
+        if (existing != null) return existing.id
+        return db.chatDao().insertChat(
             com.litetavern.app.data.db.entity.ChatEntity(
                 cardId = cardId,
                 title = "会话",
